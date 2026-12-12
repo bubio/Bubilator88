@@ -859,6 +859,13 @@ extension EmulatorViewModel {
       try DiskWriteBackIO.writeBank(bankBytes: bankBytes,
                                     imageIndex: imageIndex,
                                     url: writeURL)
+      // The guest wrote to the emulator's copy of the disk. Keep the image
+      // list in step, or switching away and back remounts the pre-write copy
+      // and the next write-back overwrites the bank just saved.
+      if let current = info, let written = D88Disk.parse(data: bankBytes) {
+        let refreshed = current.replacingCurrentImage(with: written)
+        if drive == 0 { drive0Info = refreshed } else { drive1Info = refreshed }
+      }
     } catch {
       // Write failed: restore dirty so it can be retried, and fall back to recovery.
       emu.sync { s in
