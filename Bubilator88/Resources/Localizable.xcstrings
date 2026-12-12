@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Disk Image Switch Failed" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディスクイメージを切り替えられませんでした"
+          }
+        }
+      }
+    },
     "Instant replay was turned off because recording failed" : {
       "comment" : "Toast when the video encoder for instant replay fails to start or stops working",
       "localizations" : {
@@ -110,6 +120,16 @@
     },
     "  %@ ✓" : {
 
+    },
+    "The disk image could not be read from its file." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルからディスクイメージを読み込めませんでした。"
+          }
+        }
+      }
     },
     "When on, your Discord profile shows the game on screen." : {
       "localizations" : {

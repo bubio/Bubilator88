@@ -1759,18 +1759,18 @@ final class EmulatorViewModel {
               return MountedDiskInfo(sourceURL: cacheEntryURL,
                                      archiveEntryName: entryName,
                                      originArchiveURL: url,
-                                     allImages: allImages, imageNames: imageNames,
+                                     imageNames: imageNames,
                                      currentImageIndex: index, fileName: fileName,
                                      imageGroups: groups)
             }
           }
         } else {
           // Mount 0&1 mode: flatten all entries
-          if let info = makeFlattenedArchiveInfo(
+          if let flattened = makeFlattenedArchiveInfo(
             archiveURL: url, entries: archiveEntries, cacheDir: cacheDir,
             cache: cache, fileName: fileName, imageIndex: savedImageIndex ?? 0
           ) {
-            return info
+            return flattened.info
           }
         }
       } else {
@@ -1788,7 +1788,7 @@ final class EmulatorViewModel {
     return MountedDiskInfo(sourceURL: nil,
                            archiveEntryName: nil,
                            originArchiveURL: nil,
-                           allImages: [disk], imageNames: [name],
+                           imageNames: [name],
                            currentImageIndex: 0, fileName: fileName,
                            imageGroups: [DiskImageGroup(d88FileName: fileName,
                                                         startIndex: 0, count: 1)])
@@ -2175,15 +2175,18 @@ nonisolated struct MountedDiskInfo: Identifiable, Equatable {
   /// just to derive `fileName`; using it as the starting point for export and
   /// state restore is planned for Phase 3 onwards.
   let originArchiveURL: URL?
-  let allImages: [D88Disk]
   let imageNames: [String]
   var currentImageIndex: Int
   let fileName: String
   let imageGroups: [DiskImageGroup]
-  /// Per-image write-back destination, parallel to `allImages`. Set only when
-  /// `allImages` is flattened across several archive entries (Mount 0&1), where
-  /// one index into the flat list means nothing to any single cached file. nil
-  /// means every image lives in `sourceURL` at its own index.
+  /// Per-image location, parallel to `imageNames`. Set only when the list is
+  /// flattened across several archive entries (Mount 0&1), where one index into
+  /// the flat list means nothing to any single cached file. nil means every
+  /// image lives in `sourceURL` at its own index.
+  ///
+  /// The file is the only copy of an image besides the drive's own: switching
+  /// reads the image back from here, so a guest write that has been written
+  /// back can never be missing from what gets mounted next.
   let imageSources: [ImageSource]?
 
   /// Where one image of a flattened list is written back to.
@@ -2196,12 +2199,7 @@ nonisolated struct MountedDiskInfo: Identifiable, Equatable {
   }
 
   /// The file and bank that write-back targets for the current image.
-  var writeBackTarget: ImageSource {
-    if let sources = imageSources, sources.indices.contains(currentImageIndex) {
-      return sources[currentImageIndex]
-    }
-    return ImageSource(url: sourceURL, localIndex: currentImageIndex)
-  }
+  var writeBackTarget: ImageSource { source(at: currentImageIndex) }
 
   /// The URL a save state records so restore can rebuild this mount. A
   /// flattened list is rebuilt from the archive (restore finds no entry name
@@ -2210,43 +2208,40 @@ nonisolated struct MountedDiskInfo: Identifiable, Equatable {
     imageSources != nil ? originArchiveURL : sourceURL
   }
 
-  /// The same mount with the current image replaced, keeping the session ID.
-  /// Write-back uses it so the list switching draws from follows the guest's
-  /// writes instead of the copy parsed at mount time.
-  func replacingCurrentImage(with disk: D88Disk) -> MountedDiskInfo {
-    guard allImages.indices.contains(currentImageIndex) else { return self }
-    var images = allImages
-    images[currentImageIndex] = disk
-    return MountedDiskInfo(
-      id: id, sourceURL: sourceURL, archiveEntryName: archiveEntryName,
-      originArchiveURL: originArchiveURL, allImages: images, imageNames: imageNames,
-      currentImageIndex: currentImageIndex, fileName: fileName,
-      imageGroups: imageGroups, imageSources: imageSources)
+  /// How many images the list holds.
+  var imageCount: Int { imageNames.count }
+
+  /// Where image `index` lives. A list without per-image sources keeps every
+  /// image in `sourceURL`, at its own position.
+  func source(at index: Int) -> ImageSource {
+    if let sources = imageSources, sources.indices.contains(index) {
+      return sources[index]
+    }
+    return ImageSource(url: sourceURL, localIndex: index)
   }
 
   /// The same list with another image current, as a new mount session.
   /// `keepingID` carries the session ID over, for an image switch within the
   /// same mount; Mount 0&1 passes false to give drive 1 its own session.
   func withImageIndex(_ index: Int, keepingID: Bool = false) -> MountedDiskInfo {
-    let clamped = min(max(0, index), max(0, allImages.count - 1))
+    let clamped = min(max(0, index), max(0, imageCount - 1))
     return MountedDiskInfo(
       id: keepingID ? id : UUID(),
       sourceURL: imageSources?[clamped].url ?? sourceURL,
       archiveEntryName: archiveEntryName, originArchiveURL: originArchiveURL,
-      allImages: allImages, imageNames: imageNames, currentImageIndex: clamped,
+      imageNames: imageNames, currentImageIndex: clamped,
       fileName: fileName, imageGroups: imageGroups, imageSources: imageSources)
   }
 
   init(id: UUID = UUID(),
        sourceURL: URL?, archiveEntryName: String?, originArchiveURL: URL?,
-       allImages: [D88Disk], imageNames: [String], currentImageIndex: Int,
+       imageNames: [String], currentImageIndex: Int,
        fileName: String, imageGroups: [DiskImageGroup],
        imageSources: [ImageSource]? = nil) {
     self.id = id
     self.sourceURL = sourceURL
     self.archiveEntryName = archiveEntryName
     self.originArchiveURL = originArchiveURL
-    self.allImages = allImages
     self.imageNames = imageNames
     self.currentImageIndex = currentImageIndex
     self.fileName = fileName
