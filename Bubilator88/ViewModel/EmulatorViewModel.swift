@@ -2210,6 +2210,20 @@ nonisolated struct MountedDiskInfo: Identifiable, Equatable {
     imageSources != nil ? originArchiveURL : sourceURL
   }
 
+  /// The same mount with the current image replaced, keeping the session ID.
+  /// Write-back uses it so the list switching draws from follows the guest's
+  /// writes instead of the copy parsed at mount time.
+  func replacingCurrentImage(with disk: D88Disk) -> MountedDiskInfo {
+    guard allImages.indices.contains(currentImageIndex) else { return self }
+    var images = allImages
+    images[currentImageIndex] = disk
+    return MountedDiskInfo(
+      id: id, sourceURL: sourceURL, archiveEntryName: archiveEntryName,
+      originArchiveURL: originArchiveURL, allImages: images, imageNames: imageNames,
+      currentImageIndex: currentImageIndex, fileName: fileName,
+      imageGroups: imageGroups, imageSources: imageSources)
+  }
+
   /// The same list with another image current, as a new mount session.
   /// `keepingID` carries the session ID over, for an image switch within the
   /// same mount; Mount 0&1 passes false to give drive 1 its own session.

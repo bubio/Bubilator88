@@ -184,3 +184,58 @@ struct FlattenedArchiveWriteBackTests {
     #expect(info.writeBackTarget.localIndex == 1)
   }
 }
+
+/// A guest write lands in the emulator's copy of the disk. The image list kept
+/// for switching must follow, or switching away and back mounts the pre-write
+/// copy and the next write-back overwrites the saved bank with it.
+@MainActor
+struct WriteBackKeepsImageListCurrentTests {
+  private func bank(name: String, fill: UInt8, dirty: Bool) -> D88Disk {
+    var disk = D88Disk()
+    disk.name = name
+    var sector = D88Disk.Sector()
+    sector.c = 0; sector.h = 0; sector.r = 1; sector.n = 1
+    sector.sectorCount = 1
+    sector.data = [UInt8](repeating: fill, count: 256)
+    disk.tracks[0] = [sector]
+    if dirty {
+      _ = disk.writeSector(track: 0, c: 0, h: 0, r: 1,
+                           data: [UInt8](repeating: 0xEE, count: 256))
+    }
+    return disk
+  }
+
+  @Test("書き戻したあと、別イメージへ切り替えて戻しても書き込みが残る")
+  func switchBackKeepsWrittenData() throws {
+    let url = URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
+      .appending(component: "WriteBackStale-\(UUID().uuidString).d88")
+    defer { try? FileManager.default.removeItem(at: url) }
+    var file: [UInt8] = []
+    for i in 0..<2 {
+      file += try #require(bank(name: "B\(i)", fill: 0x11, dirty: false).serialize())
+    }
+    try Data(file).write(to: url)
+
+    let vm = EmulatorViewModel()
+    vm.mountDisk(url: url, drive: -1)
+    #expect(vm.drive0Info?.allImages.count == 2)
+    // The guest writes to the disk in drive 1 (internal 0).
+    let written = bank(name: "B0", fill: 0x11, dirty: true)
+    vm.emu.sync { s in
+      // Ejecting first seats the disk at once; a swap waits for the door.
+      s.pc88.ejectDisk(drive: 0)
+      s.pc88.mountDisk(drive: 0, disk: written)
+      // Mounting starts clean; the guest's own write is what flags the disk.
+      s.pc88.markDiskDirty(drive: 0)
+    }
+    vm.performDiskWriteBack(drive: 0)
+    let onDisk = try Data(contentsOf: url)
+    #expect(onDisk.contains(0xEE))
+
+    vm.switchDiskImage(drive: 0, index: 1)
+    vm.switchDiskImage(drive: 0, index: 0)
+    // What the switch hands to the drive is the list's own copy.
+    let remounted = try #require(vm.drive0Info?.allImages[0])
+    #expect(remounted.readSector(track: 0, c: 0, h: 0, r: 1)?.first == 0xEE)
+  }
+}
