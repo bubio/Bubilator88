@@ -321,4 +321,52 @@ struct ArchiveExtractorTests {
     guard compressedSize > 0 else { return nil }
     return Array(destination.prefix(compressedSize))
   }
+
+  // MARK: - Streamed ZIP with unflagged UTF-8 names
+
+  /// A ZIP written as a stream (sizes after the data, general-purpose bit 3)
+  /// whose names are UTF-8 without the language-encoding flag, as macOS's
+  /// Archive Utility makes for Japanese names. The built-in walk cannot size
+  /// such an entry, and bsdtar's Shift-JIS hint rejects the names.
+  @Test("streamed ZIP with UTF-8 names and no language flag still extracts")
+  func streamedZIPWithUnflaggedUTF8Name() throws {
+    let name = Array("クリムゾン.d88".decomposedStringWithCanonicalMapping.utf8)
+    let payload = [UInt8](repeating: 0x5A, count: 700)
+    let crc = Self.crc32(payload)
+
+    func le16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF)] }
+    func le32(_ v: UInt32) -> [UInt8] { (0..<4).map { UInt8((v >> (8 * UInt32($0))) & 0xFF) } }
+
+    var zip: [UInt8] = []
+    // Local header: version 20, flags = bit 3 only, method 0 (stored), zero sizes.
+    zip += [0x50, 0x4B, 0x03, 0x04] + le16(20) + le16(0x0008) + le16(0)
+      + le16(0) + le16(0x21) + le32(0) + le32(0) + le32(0)
+      + le16(name.count) + le16(0) + name
+    zip += payload
+    // Data descriptor.
+    zip += [0x50, 0x4B, 0x07, 0x08] + le32(crc) + le32(UInt32(payload.count))
+      + le32(UInt32(payload.count))
+    let centralStart = zip.count
+    zip += [0x50, 0x4B, 0x01, 0x02] + le16(20) + le16(20) + le16(0x0008) + le16(0)
+      + le16(0) + le16(0x21) + le32(crc) + le32(UInt32(payload.count))
+      + le32(UInt32(payload.count)) + le16(name.count) + le16(0) + le16(0)
+      + le16(0) + le16(0) + le32(0) + le32(0) + name
+    let centralSize = zip.count - centralStart
+    zip += [0x50, 0x4B, 0x05, 0x06] + le16(0) + le16(0) + le16(1) + le16(1)
+      + le32(UInt32(centralSize)) + le32(UInt32(centralStart)) + le16(0)
+
+    let entries = try #require(ArchiveExtractor.extractDiskImages(Data(zip)))
+    #expect(entries.count == 1)
+    #expect(entries.first?.data == Data(payload))
+    #expect(entries.first?.filename.hasSuffix(".d88") == true)
+  }
+
+  private static func crc32(_ bytes: [UInt8]) -> UInt32 {
+    var crc: UInt32 = 0xFFFF_FFFF
+    for byte in bytes {
+      crc ^= UInt32(byte)
+      for _ in 0..<8 { crc = (crc >> 1) ^ (0xEDB8_8320 & (0 &- (crc & 1))) }
+    }
+    return ~crc
+  }
 }

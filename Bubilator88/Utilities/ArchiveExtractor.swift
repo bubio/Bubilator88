@@ -123,8 +123,13 @@ nonisolated enum ArchiveExtractor {
       guard bytes[offset] == 0x50, bytes[offset+1] == 0x4B,
             bytes[offset+2] == 0x03, bytes[offset+3] == 0x04 else { break }
 
+      let flags = UInt16(bytes[offset+6]) | UInt16(bytes[offset+7]) << 8
       let method = UInt16(bytes[offset+8]) | UInt16(bytes[offset+9]) << 8
       let compressedSize = Int(readU32(bytes, offset+18))
+      // Bit 3: the sizes follow the data (a streamed ZIP), so the header's are
+      // zero and this walk cannot tell where the data ends. Leave the whole
+      // archive to bsdtar, which reads the central directory.
+      if flags & 0x0008 != 0 && compressedSize == 0 { return [] }
       let uncompressedSize = Int(readU32(bytes, offset+22))
       let nameLen = Int(UInt16(bytes[offset+26]) | UInt16(bytes[offset+27]) << 8)
       let extraLen = Int(UInt16(bytes[offset+28]) | UInt16(bytes[offset+29]) << 8)
@@ -181,11 +186,20 @@ nonisolated enum ArchiveExtractor {
   /// Extract files using macOS built-in bsdtar (libarchive).
   /// Supports LZH (all methods), CAB (MSZIP, LZX), 7z, RAR (stored only).
   private static func extractWithBsdtar(_ data: Data) -> [ArchiveEntry] {
-    return extractToTempDir(data) { archivePath, extractDir in
+    // Shift-JIS names (LZH, CAB, old ZIPs) need the charset hint. A ZIP whose
+    // names are UTF-8 without the language-encoding flag makes bsdtar skip every
+    // entry under that hint, so retry without it.
+    let withHint = runBsdtar(data, charsetHint: true)
+    return withHint.isEmpty ? runBsdtar(data, charsetHint: false) : withHint
+  }
+
+  private static func runBsdtar(_ data: Data, charsetHint: Bool) -> [ArchiveEntry] {
+    extractToTempDir(data) { archivePath, extractDir in
       let process = Process()
       process.executableURL = URL(filePath: "/usr/bin/bsdtar")
-      process.arguments = ["xf", archivePath, "-C", extractDir,
-                           "--options", "hdrcharset=CP932"]
+      var arguments = ["xf", archivePath, "-C", extractDir]
+      if charsetHint { arguments += ["--options", "hdrcharset=CP932"] }
+      process.arguments = arguments
       process.standardOutput = Pipe()
       process.standardError = Pipe()
       try process.run()
