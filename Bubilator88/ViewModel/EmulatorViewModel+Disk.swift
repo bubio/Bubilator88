@@ -1,11 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import Bubilator88Core
-import Logging
 
 // MARK: - ROM Loading & Disk Operations
-
-nonisolated private let diskWriteBackLog = Logger(label: "App.DiskWriteBack")
 
 extension EmulatorViewModel {
 
@@ -103,6 +100,8 @@ extension EmulatorViewModel {
   /// `if drive == 0 { drive0X = ... } else ...` and makes the intended SwiftUI
   /// Observable invalidation explicit.
   func applyDriveState(_ state: DriveState, drive: Int) {
+    // A new disk starts with nothing unsaved.
+    diskWriteBackFailed[drive] = false
     if drive == 0 {
       drive0Name = state.name
       drive0FileName = state.fileName
@@ -212,23 +211,24 @@ extension EmulatorViewModel {
   private func mountArchiveBoth(url: URL, entries: [ArchiveEntry],
                                 cacheDir: URL?, cache: DiskCacheManager) -> Bool {
     let fileName = url.deletingPathExtension().lastPathComponent
-    guard let first = makeFlattenedArchiveInfo(
+    guard let flattened = makeFlattenedArchiveInfo(
       archiveURL: url, entries: entries, cacheDir: cacheDir, cache: cache,
       fileName: fileName, imageIndex: 0
     ) else { return false }
-    mountFlattened(first, drive: 0)
-    if first.allImages.count >= 2 {
-      mountFlattened(first.withImageIndex(1), drive: 1)
+    let first = flattened.info
+    mountFlattened(first, disk: flattened.images[0], drive: 0)
+    if flattened.images.count >= 2 {
+      mountFlattened(first.withImageIndex(1), disk: flattened.images[1], drive: 1)
     } else {
       ejectDisk(drive: 1)
     }
     return true
   }
 
-  /// Mounts the image `info.currentImageIndex` of a flattened archive list.
-  private func mountFlattened(_ info: MountedDiskInfo, drive: Int) {
+  /// Mounts `disk`, the image `info.currentImageIndex` of a flattened archive
+  /// list.
+  private func mountFlattened(_ info: MountedDiskInfo, disk: D88Disk, drive: Int) {
     let index = info.currentImageIndex
-    let disk = info.allImages[index]
     diskWriteBackScheduler.flushNow(drive: drive)
     emu.sync { s in
       s.pc88.mountDisk(drive: drive, disk: disk)
@@ -245,10 +245,13 @@ extension EmulatorViewModel {
   /// Flattens the D88 images of every archive entry into one list, remembering
   /// for each image which cached file holds it and at which position. Used by
   /// Mount 0&1 and by its save-state restore, so both write back to the same
-  /// place. nil when no entry parsed as a disk.
-  func makeFlattenedArchiveInfo(archiveURL: URL, entries: [ArchiveEntry],
-                                cacheDir: URL?, cache: DiskCacheManager,
-                                fileName: String, imageIndex: Int) -> MountedDiskInfo? {
+  /// place. Returns the parsed images alongside, for mounting the first ones;
+  /// the info itself keeps none. nil when no entry parsed as a disk.
+  func makeFlattenedArchiveInfo(
+    archiveURL: URL, entries: [ArchiveEntry],
+    cacheDir: URL?, cache: DiskCacheManager,
+    fileName: String, imageIndex: Int
+  ) -> (info: MountedDiskInfo, images: [D88Disk])? {
     var images: [D88Disk] = []
     var names: [String] = []
     var sources: [MountedDiskInfo.ImageSource] = []
@@ -267,11 +270,12 @@ extension EmulatorViewModel {
     }
     guard !images.isEmpty else { return nil }
     let index = min(max(0, imageIndex), images.count - 1)
-    return MountedDiskInfo(sourceURL: sources[index].url, archiveEntryName: nil,
-                           originArchiveURL: archiveURL,
-                           allImages: images, imageNames: names,
-                           currentImageIndex: index, fileName: fileName,
-                           imageGroups: groups, imageSources: sources)
+    let info = MountedDiskInfo(sourceURL: sources[index].url, archiveEntryName: nil,
+                               originArchiveURL: archiveURL,
+                               imageNames: names,
+                               currentImageIndex: index, fileName: fileName,
+                               imageGroups: groups, imageSources: sources)
+    return (info, images)
   }
 
   // MARK: - Direct .d88 mount path
@@ -397,7 +401,7 @@ extension EmulatorViewModel {
       let groups = [DiskImageGroup(d88FileName: fileName, startIndex: 0, count: disks.count)]
       mountDiskImageDirect(DirectMountRequest(
         disk: disk, name: imageNames[0], drive: drive,
-        allImages: disks, imageNames: imageNames, imageIndex: 0,
+        imageNames: imageNames, imageIndex: 0,
         sourceURL: sourceURL, archiveEntryName: archiveEntryName,
         originArchiveURL: originArchiveURL,
         fileName: fileName, imageGroups: groups
@@ -420,7 +424,6 @@ extension EmulatorViewModel {
     let disk: D88Disk
     let name: String
     let drive: Int
-    let allImages: [D88Disk]
     let imageNames: [String]
     let imageIndex: Int
     let sourceURL: URL?
@@ -440,7 +443,7 @@ extension EmulatorViewModel {
     let info = MountedDiskInfo(sourceURL: req.sourceURL,
                                archiveEntryName: req.archiveEntryName,
                                originArchiveURL: req.originArchiveURL,
-                               allImages: req.allImages, imageNames: req.imageNames,
+                               imageNames: req.imageNames,
                                currentImageIndex: req.imageIndex,
                                fileName: req.fileName, imageGroups: req.imageGroups)
     applyDriveState(
@@ -498,7 +501,7 @@ extension EmulatorViewModel {
     let index = min(max(0, imageIndex), max(0, allImages.count - 1))
     return MountedDiskInfo(sourceURL: sourceURL, archiveEntryName: archiveEntryName,
                            originArchiveURL: originArchiveURL,
-                           allImages: allImages, imageNames: imageNames,
+                           imageNames: imageNames,
                            currentImageIndex: index, fileName: fileName,
                            imageGroups: groups)
   }
@@ -553,9 +556,26 @@ extension EmulatorViewModel {
   /// Switch to a different disk image within the same source file.
   func switchDiskImage(drive: Int, index: Int) {
     guard let info = (drive == 0 ? drive0Info : drive1Info),
-          index >= 0, index < info.allImages.count else { return }
+          index >= 0, index < info.imageCount else { return }
+    // Commit the guest's writes to the file first: the file, not a copy kept
+    // from mount time, is where the next image comes from.
     diskWriteBackScheduler.flushNow(drive: drive)
-    let disk = info.allImages[index]
+    // The file is stale when the last write-back failed; re-reading it would
+    // replace the written image with the old one.
+    guard !diskWriteBackFailed[drive] else {
+      showAlert(
+        title: String(localized: "Disk Image Switch Failed", comment: ""),
+        message: String(localized: "The last write to the disk could not be saved, so the image was not switched.", comment: "")
+      )
+      return
+    }
+    guard let disk = loadImage(info.source(at: index)) else {
+      showAlert(
+        title: String(localized: "Disk Image Switch Failed", comment: ""),
+        message: String(localized: "The disk image could not be read from its file.", comment: "")
+      )
+      return
+    }
     emu.sync { s in
       s.pc88.mountDisk(drive: drive, disk: disk)
     }
@@ -583,6 +603,14 @@ extension EmulatorViewModel {
     } else {
       emu.sync { $0.script.recorder?.diskSelect(drive: drive, image: index) }
     }
+  }
+
+  /// Reads one image back from the file that holds it. nil when there is no
+  /// file (the cache was unavailable) or it no longer parses.
+  func loadImage(_ source: MountedDiskInfo.ImageSource) -> D88Disk? {
+    guard let url = source.url, let data = try? Data(contentsOf: url) else { return nil }
+    let disks = D88Disk.parseAll(data: [UInt8](data))
+    return disks.indices.contains(source.localIndex) ? disks[source.localIndex] : nil
   }
 
   /// Toggle the write-protect flag on the disk mounted in the specified drive.
@@ -843,28 +871,13 @@ extension EmulatorViewModel {
     let sourceURL = target?.url
     let imageIndex = target?.localIndex ?? 0
 
-    // The guest wrote to the emulator's copy of the disk. Keep the image list
-    // in step whatever happens to the file, or switching away and back
-    // remounts the pre-write copy and the next write-back overwrites the bank
-    // just saved. The list keeps each image's mount-time write-protect tab:
-    // the bytes carry the drive's current one, which must not leak into the
-    // image the list hands out on a later switch.
-    if let current = info, current.allImages.indices.contains(current.currentImageIndex) {
-      if var written = D88Disk.parse(data: bankBytes) {
-        written.writeProtected = current.allImages[current.currentImageIndex].writeProtected
-        let refreshed = current.replacingCurrentImage(with: written)
-        if drive == 0 { drive0Info = refreshed } else { drive1Info = refreshed }
-      } else {
-        diskWriteBackLog.warning("Could not re-parse the written disk; the image list stays stale")
-      }
-    }
-
     // Choose the write-back destination.
     // Since Phase 2, sourceURL points at the cached .d88 even for archive-backed
     // disks, so both cases can be written the same way.
     // - Write to sourceURL when there is one
     // - Otherwise fall back to the recovery directory
     guard let writeURL = sourceURL else {
+      diskWriteBackFailed[drive] = true
       DiskWriteBackIO.writeBankToRecovery(
         bankBytes: bankBytes,
         fileName: info?.fileName ?? "disk\(drive)",
@@ -878,7 +891,9 @@ extension EmulatorViewModel {
       try DiskWriteBackIO.writeBank(bankBytes: bankBytes,
                                     imageIndex: imageIndex,
                                     url: writeURL)
+      diskWriteBackFailed[drive] = false
     } catch {
+      diskWriteBackFailed[drive] = true
       // Write failed: restore dirty so it can be retried, and fall back to recovery.
       emu.sync { s in
         s.pc88.markDiskDirty(drive: drive)

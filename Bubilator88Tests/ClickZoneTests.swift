@@ -121,7 +121,7 @@ struct ClickZoneDiskKeyTests {
       sourceURL: URL(fileURLWithPath: "/cache/abc/game.d88"),
       archiveEntryName: "game.d88",
       originArchiveURL: URL(fileURLWithPath: "/games/Game.zip"),
-      allImages: [], imageNames: ["DISK A", "DISK B"], currentImageIndex: 1,
+      imageNames: ["DISK A", "DISK B"], currentImageIndex: 1,
       fileName: "Game.zip", imageGroups: [])
     let key = ClickZoneDiskKey(info: info)
     #expect(key == ClickZoneDiskKey(fileName: "Game.zip", imageName: "DISK B"))
@@ -133,7 +133,7 @@ struct ClickZoneDiskFileTests {
 
   private func info(_ file: String, images: [String], current: Int = 0) -> MountedDiskInfo {
     MountedDiskInfo(sourceURL: URL(fileURLWithPath: "/games/\(file)"), archiveEntryName: nil,
-                    originArchiveURL: nil, allImages: [], imageNames: images,
+                    originArchiveURL: nil, imageNames: images,
                     currentImageIndex: current, fileName: file, imageGroups: [])
   }
 

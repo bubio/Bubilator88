@@ -50,12 +50,12 @@ struct SwitchDiskImageTests {
 
     // Initial state: drive 0 at imageIndex 0, drive 1 at imageIndex 1
     #expect(vm.drive0Info?.currentImageIndex == 0)
-    #expect(vm.drive0Info?.allImages.count == 3)
+    #expect(vm.drive0Info?.imageCount == 3)
 
     vm.switchDiskImage(drive: 0, index: 2)
     #expect(vm.drive0Info?.currentImageIndex == 2)
-    // sourceURL and allImages do not change
-    #expect(vm.drive0Info?.allImages.count == 3)
+    // sourceURL and the image count do not change
+    #expect(vm.drive0Info?.imageCount == 3)
   }
 
   /// switchDiskImage must run **flushNow before updating the index**, or the
@@ -89,6 +89,25 @@ struct SwitchDiskImageTests {
     // The flush runs first thing in switch, so the observed index is **0**, the old one
     #expect(observedIndices == [0])
     // After the switch, info carries the new index (2)
+    #expect(vm.drive0Info?.currentImageIndex == 2)
+  }
+
+  /// A switch re-reads the file, so it must not run while the last write-back
+  /// failed: the file is stale and the guest's writes would be replaced.
+  @Test("switchDiskImage: 直前の書き戻しに失敗しているときは切り替えない")
+  func switchRefusedAfterFailedWriteBack() throws {
+    let url = try writeMultiBankD88(banks: 3)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let vm = EmulatorViewModel()
+    vm.mountDisk(url: url, drive: -1)
+    vm.diskWriteBackFailed[0] = true
+    vm.switchDiskImage(drive: 0, index: 2)
+    #expect(vm.drive0Info?.currentImageIndex == 0)
+
+    // A fresh mount starts clean, and the switch goes through.
+    vm.diskWriteBackFailed[0] = false
+    vm.switchDiskImage(drive: 0, index: 2)
     #expect(vm.drive0Info?.currentImageIndex == 2)
   }
 
@@ -147,10 +166,12 @@ struct FlattenedArchiveWriteBackTests {
     for e in [a, b] { try e.data.write(to: dir.appending(component: e.filename)) }
 
     let vm = EmulatorViewModel()
-    let info = try #require(vm.makeFlattenedArchiveInfo(
+    let flattened = try #require(vm.makeFlattenedArchiveInfo(
       archiveURL: URL(filePath: "/tmp/x.zip"), entries: [a, b], cacheDir: dir,
       cache: DiskCacheManager.shared, fileName: "x", imageIndex: 0))
-    #expect(info.allImages.count == 3)
+    let info = flattened.info
+    #expect(flattened.images.count == 3)
+    #expect(info.imageCount == 3)
     #expect(info.writeBackTarget.url?.lastPathComponent == "disk1.d88")
     #expect(info.writeBackTarget.localIndex == 0)
 
@@ -178,18 +199,18 @@ struct FlattenedArchiveWriteBackTests {
   func plainInfoKeepsOldBehaviour() {
     let url = URL(filePath: "/tmp/a.d88")
     let info = MountedDiskInfo(sourceURL: url, archiveEntryName: nil, originArchiveURL: nil,
-                               allImages: [D88Disk(), D88Disk()], imageNames: ["a", "b"],
+                               imageNames: ["a", "b"],
                                currentImageIndex: 1, fileName: "a", imageGroups: [])
     #expect(info.writeBackTarget.url == url)
     #expect(info.writeBackTarget.localIndex == 1)
   }
 }
 
-/// A guest write lands in the emulator's copy of the disk. The image list kept
-/// for switching must follow, or switching away and back mounts the pre-write
-/// copy and the next write-back overwrites the saved bank with it.
+/// A guest write lands in the emulator's copy of the disk. Switching images
+/// must hand the drive what was written back, not the copy parsed at mount
+/// time, or the next write-back overwrites the saved bank with it.
 @MainActor
-struct WriteBackKeepsImageListCurrentTests {
+struct SwitchReadsWrittenBackImageTests {
   private func bank(name: String, fill: UInt8, dirty: Bool) -> D88Disk {
     var disk = D88Disk()
     disk.name = name
@@ -218,7 +239,7 @@ struct WriteBackKeepsImageListCurrentTests {
 
     let vm = EmulatorViewModel()
     vm.mountDisk(url: url, drive: -1)
-    #expect(vm.drive0Info?.allImages.count == 2)
+    #expect(vm.drive0Info?.imageCount == 2)
     // The guest writes to the disk in drive 1 (internal 0).
     let written = bank(name: "B0", fill: 0x11, dirty: true)
     vm.emu.sync { s in
@@ -234,8 +255,9 @@ struct WriteBackKeepsImageListCurrentTests {
 
     vm.switchDiskImage(drive: 0, index: 1)
     vm.switchDiskImage(drive: 0, index: 0)
-    // What the switch hands to the drive is the list's own copy.
-    let remounted = try #require(vm.drive0Info?.allImages[0])
+    // What a switch hands to the drive is read back from the file.
+    let info = try #require(vm.drive0Info)
+    let remounted = try #require(vm.loadImage(info.source(at: 0)))
     #expect(remounted.readSector(track: 0, c: 0, h: 0, r: 1)?.first == 0xEE)
   }
 }
