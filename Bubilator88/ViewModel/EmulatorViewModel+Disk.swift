@@ -100,6 +100,8 @@ extension EmulatorViewModel {
   /// `if drive == 0 { drive0X = ... } else ...` and makes the intended SwiftUI
   /// Observable invalidation explicit.
   func applyDriveState(_ state: DriveState, drive: Int) {
+    // A new disk starts with nothing unsaved.
+    diskWriteBackFailed[drive] = false
     if drive == 0 {
       drive0Name = state.name
       drive0FileName = state.fileName
@@ -558,6 +560,15 @@ extension EmulatorViewModel {
     // Commit the guest's writes to the file first: the file, not a copy kept
     // from mount time, is where the next image comes from.
     diskWriteBackScheduler.flushNow(drive: drive)
+    // The file is stale when the last write-back failed; re-reading it would
+    // replace the written image with the old one.
+    guard !diskWriteBackFailed[drive] else {
+      showAlert(
+        title: String(localized: "Disk Image Switch Failed", comment: ""),
+        message: String(localized: "The last write to the disk could not be saved, so the image was not switched.", comment: "")
+      )
+      return
+    }
     guard let disk = loadImage(info.source(at: index)) else {
       showAlert(
         title: String(localized: "Disk Image Switch Failed", comment: ""),
@@ -866,6 +877,7 @@ extension EmulatorViewModel {
     // - Write to sourceURL when there is one
     // - Otherwise fall back to the recovery directory
     guard let writeURL = sourceURL else {
+      diskWriteBackFailed[drive] = true
       DiskWriteBackIO.writeBankToRecovery(
         bankBytes: bankBytes,
         fileName: info?.fileName ?? "disk\(drive)",
@@ -879,7 +891,9 @@ extension EmulatorViewModel {
       try DiskWriteBackIO.writeBank(bankBytes: bankBytes,
                                     imageIndex: imageIndex,
                                     url: writeURL)
+      diskWriteBackFailed[drive] = false
     } catch {
+      diskWriteBackFailed[drive] = true
       // Write failed: restore dirty so it can be retried, and fall back to recovery.
       emu.sync { s in
         s.pc88.markDiskDirty(drive: drive)

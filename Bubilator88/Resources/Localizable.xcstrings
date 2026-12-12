@@ -131,6 +131,16 @@
         }
       }
     },
+    "The last write to the disk could not be saved, so the image was not switched." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直前のディスクへの書き込みを保存できなかったため、イメージを切り替えませんでした。"
+          }
+        }
+      }
+    },
     "When on, your Discord profile shows the game on screen." : {
       "localizations" : {
         "ja" : {

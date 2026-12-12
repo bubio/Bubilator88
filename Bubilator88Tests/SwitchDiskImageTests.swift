@@ -92,6 +92,25 @@ struct SwitchDiskImageTests {
     #expect(vm.drive0Info?.currentImageIndex == 2)
   }
 
+  /// A switch re-reads the file, so it must not run while the last write-back
+  /// failed: the file is stale and the guest's writes would be replaced.
+  @Test("switchDiskImage: 直前の書き戻しに失敗しているときは切り替えない")
+  func switchRefusedAfterFailedWriteBack() throws {
+    let url = try writeMultiBankD88(banks: 3)
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    let vm = EmulatorViewModel()
+    vm.mountDisk(url: url, drive: -1)
+    vm.diskWriteBackFailed[0] = true
+    vm.switchDiskImage(drive: 0, index: 2)
+    #expect(vm.drive0Info?.currentImageIndex == 0)
+
+    // A fresh mount starts clean, and the switch goes through.
+    vm.diskWriteBackFailed[0] = false
+    vm.switchDiskImage(drive: 0, index: 2)
+    #expect(vm.drive0Info?.currentImageIndex == 2)
+  }
+
   /// A write arriving right after the switch is written back at the new index.
   @Test("switchDiskImage: 切替後の dirty は新 index で書き戻される")
   func writeAfterSwitchUsesNewIndex() throws {

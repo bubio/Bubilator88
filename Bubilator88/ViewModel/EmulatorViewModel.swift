@@ -902,6 +902,11 @@ final class EmulatorViewModel {
   /// notifications to keep file I/O infrequent.
   let diskWriteBackScheduler = DiskWriteBackScheduler()
 
+  /// Per drive: the last write-back did not reach the disk's own file (it went
+  /// to the recovery folder, or nowhere). Switching images re-reads that file,
+  /// so it refuses while this is set rather than drop the guest's writes.
+  var diskWriteBackFailed = [false, false]
+
   /// The game on screen as the user's Discord activity.
   let discordPresence = DiscordPresence()
 
