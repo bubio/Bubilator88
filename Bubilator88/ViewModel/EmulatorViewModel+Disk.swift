@@ -1,8 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import Bubilator88Core
+import Logging
 
 // MARK: - ROM Loading & Disk Operations
+
+nonisolated private let diskWriteBackLog = Logger(label: "App.DiskWriteBack")
 
 extension EmulatorViewModel {
 
@@ -843,13 +846,17 @@ extension EmulatorViewModel {
     // The guest wrote to the emulator's copy of the disk. Keep the image list
     // in step whatever happens to the file, or switching away and back
     // remounts the pre-write copy and the next write-back overwrites the bank
-    // just saved. The list keeps each image's own write-protect tab: the bytes
-    // carry the drive's current one, which the user may have toggled.
-    if let current = info, current.allImages.indices.contains(current.currentImageIndex),
-       var written = D88Disk.parse(data: bankBytes) {
-      written.writeProtected = current.allImages[current.currentImageIndex].writeProtected
-      let refreshed = current.replacingCurrentImage(with: written)
-      if drive == 0 { drive0Info = refreshed } else { drive1Info = refreshed }
+    // just saved. The list keeps each image's mount-time write-protect tab:
+    // the bytes carry the drive's current one, which must not leak into the
+    // image the list hands out on a later switch.
+    if let current = info, current.allImages.indices.contains(current.currentImageIndex) {
+      if var written = D88Disk.parse(data: bankBytes) {
+        written.writeProtected = current.allImages[current.currentImageIndex].writeProtected
+        let refreshed = current.replacingCurrentImage(with: written)
+        if drive == 0 { drive0Info = refreshed } else { drive1Info = refreshed }
+      } else {
+        diskWriteBackLog.warning("Could not re-parse the written disk; the image list stays stale")
+      }
     }
 
     // Choose the write-back destination.
