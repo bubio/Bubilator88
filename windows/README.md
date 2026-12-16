@@ -258,9 +258,10 @@ pwsh scripts\build-windows-package.ps1 -Version 1.2.3
 必要な Swift DLL も同梱し、実機由来のROMと任意ダウンロードの Quality モデルは含まない。
 代替漢字ROM（ライセンス文書を含む）と代替リズム音は同梱する。
 
-| ZIP | 内容 |
+| ファイル | 内容 |
 | --- | --- |
 | `Bubilator88-Windows-x64-<Version>.zip` | `Bubilator88.exe` と依存ファイルを収めたフォルダ配布。展開して `Bubilator88.exe` を実行する |
+| `Bubilator88-Windows-x64-<Version>-Setup.exe` | Inno Setup インストーラー。管理者権限不要で `%LOCALAPPDATA%\Programs\Bubilator88` へ入る (zip 版と併存) |
 
 [Visual C++ 再頒布可能パッケージ (x64)](https://aka.ms/vc14/vc_redist.x64.exe)
 が必要。通常すでに入っているPCでは追加作業は不要。

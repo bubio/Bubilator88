@@ -18,9 +18,12 @@
        (バンドル漏れ・prune しすぎの唯一の確実な検出方法 — objdump 静的解析は
        実行時にしか解決されない依存を見落とすため、実ロード/実起動で確認する)
     8. 発行フォルダを zip 化し、SHA256 を算出
+    9. (任意) Inno Setup でユーザー単位インストーラー (Setup.exe) を作成
+       (-SkipInstaller で省略。zip 版はポータブル配布として併存する)
 
     CI (GitHub Actions) と手元ビルドの両方から呼べるよう、GITHUB_OUTPUT が
-    設定されていれば zip_path / zip_name / sha256 をそこにも書き出す。
+    設定されていれば zip_path / zip_name / sha256 と、インストーラーを
+    作った場合は setup_path / setup_name / setup_sha256 をそこにも書き出す。
 
 .PARAMETER Version
     パッケージ/アセンブリバージョン (例: "1.2.3" や "0.0.0-abcdef1")。
@@ -46,6 +49,7 @@ param(
     [switch]$SkipCoreBuild,
     [switch]$SkipModelCheck,
     [switch]$SkipSmokeTest,
+    [switch]$SkipInstaller,
     [string]$SwiftRuntimeBin
 )
 
@@ -578,13 +582,50 @@ Compress-Archive -Path (Join-Path $archiveDir '*') -DestinationPath $zipPath -Co
 $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
 $sizeMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
 
+# ---------------------------------------------------------------------------
+# 9. インストーラー作成 (Inno Setup、ユーザー単位インストール)
+# ---------------------------------------------------------------------------
+# zip 版 (ポータブル) と併存する追加の配布物。ペイロードはスモークテスト
+# 済みの発行フォルダそのままで、DLL 配置は zip 版と同一。
+$setupName = $null
+$setupPath = $null
+$setupHash = $null
+if (-not $SkipInstaller) {
+    Step "インストーラー作成 (Inno Setup)"
+    $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if (-not $iscc) {
+        throw "iscc.exe が見つかりません。Inno Setup をインストールするか -SkipInstaller を付けてください。"
+    }
+    # VersionInfoVersion は数字 4 桁必須。dev 版 (0.0.0-abcdef1 等) は 0.0.0.0。
+    $numericVersion = if ($Version -match '^(\d+\.\d+\.\d+)$') { "$Version.0" } else { "0.0.0.0" }
+    & $iscc.Source "/DAppVersion=$Version" "/DVersionInfoVersion=$numericVersion" `
+        "/DSourceDir=$publishDir" "/DOutputDir=$OutputDir" `
+        (Join-Path $RepoRoot 'windows\installer\Bubilator88.iss')
+    if ($LASTEXITCODE -ne 0) { throw "iscc が失敗しました (exit $LASTEXITCODE)。" }
+    $setupName = "$PackageName-Windows-x64-$Version-Setup.exe"
+    $setupPath = Join-Path $OutputDir $setupName
+    if (-not (Test-Path $setupPath)) { throw "インストーラーが生成されていません: $setupPath" }
+    $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLower()
+}
+
 Step "完了"
 Write-Host "  Path:   $zipPath"
 Write-Host "  Size:   $sizeMb MB"
 Write-Host "  SHA256: $hash"
+if ($setupPath) {
+    $setupSizeMb = [math]::Round((Get-Item $setupPath).Length / 1MB, 1)
+    Write-Host "  Setup:  $setupPath"
+    Write-Host "  Size:   $setupSizeMb MB"
+    Write-Host "  SHA256: $setupHash"
+}
 
 if ($env:GITHUB_OUTPUT) {
     Add-Content -Path $env:GITHUB_OUTPUT -Value "zip_path=$zipPath"
     Add-Content -Path $env:GITHUB_OUTPUT -Value "zip_name=$zipName"
     Add-Content -Path $env:GITHUB_OUTPUT -Value "sha256=$hash"
+    if ($setupPath) {
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "setup_path=$setupPath"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "setup_name=$setupName"
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "setup_sha256=$setupHash"
+    }
 }
