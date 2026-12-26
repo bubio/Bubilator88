@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
@@ -21,6 +23,28 @@ internal sealed class AIModelStore
         "74786f9a2680d8c887f51c74131b2233d0f8910c5e5307e1beee71f69a88a4f0",
         67_072_862);
 
+    internal static readonly DownloadableAIModel ScreenReader = new(
+        "PP-OCRv6_small_rec",
+        new Uri("https://github.com/bubio/Bubilator88/releases/download/models-v1/PP-OCRv6_small_rec.onnx"),
+        "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+        21_159_378);
+
+    internal static readonly DownloadableAIModel TranslationEncoder = new(
+        "ElanMT_ja_en_encoder",
+        new Uri("https://github.com/bubio/Bubilator88/releases/download/models-v1/ElanMT_ja_en_encoder.onnx"),
+        "50ea61f5514a5fe3611276073b8f4df0adb133ddab8697acdc42cd5d84c659ed",
+        72_203_154);
+
+    internal static readonly DownloadableAIModel TranslationDecoder = new(
+        "ElanMT_ja_en_decoder",
+        new Uri("https://github.com/bubio/Bubilator88/releases/download/models-v1/ElanMT_ja_en_decoder.onnx"),
+        "289739c5b298d4c7d0e64dce7d84014e38a8cbff0aa2e9242266b5d683a0d36d",
+        84_072_318);
+
+    /// <summary>Everything the translation overlay needs.</summary>
+    internal static IReadOnlyList<DownloadableAIModel> Translation { get; } =
+        [ScreenReader, TranslationEncoder, TranslationDecoder];
+
     internal static AIModelStore Shared { get; } = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Bubilator88", "DownloadedModels"));
@@ -36,6 +60,28 @@ internal sealed class AIModelStore
     }
 
     internal bool IsInstalled(DownloadableAIModel model) => InstalledPath(model) is not null;
+
+    internal bool AreInstalled(IEnumerable<DownloadableAIModel> models) => models.All(IsInstalled);
+
+    /// <summary>Downloads what is missing of <paramref name="models"/>. The
+    /// progress counts the bytes of all of them.</summary>
+    internal async Task DownloadAsync(IReadOnlyList<DownloadableAIModel> models, HttpClient client,
+        IProgress<long>? progress, CancellationToken cancellationToken)
+    {
+        long done = 0;
+        foreach (var model in models)
+        {
+            await DownloadAsync(model, client,
+                progress is null ? null : new OffsetProgress(progress, done), cancellationToken);
+            done += model.ByteCount;
+            progress?.Report(done);
+        }
+    }
+
+    private sealed class OffsetProgress(IProgress<long> target, long offset) : IProgress<long>
+    {
+        public void Report(long value) => target.Report(offset + value);
+    }
 
     internal async Task DownloadAsync(DownloadableAIModel model, HttpClient client,
         IProgress<long>? progress, CancellationToken cancellationToken)

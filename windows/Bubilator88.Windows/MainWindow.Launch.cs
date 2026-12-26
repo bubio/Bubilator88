@@ -105,7 +105,7 @@ public sealed partial class MainWindow
                 UpdateTextScanlineExempt();
                 _sliceIndex = 0;
                 SyncBootConfigUi();
-                _ocr.Reset();
+                _translation.Reset();
                 PublishCurrentFrame();
             });
         }

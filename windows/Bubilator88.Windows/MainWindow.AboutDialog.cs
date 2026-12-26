@@ -31,6 +31,8 @@ public sealed partial class MainWindow
         new("Scaling", "xBRZ", "Zenju", "https://sourceforge.net/projects/xbrz/"),
         new("AI Upscale", "Real-ESRGAN x2 (Quality)", null, "https://github.com/xinntao/Real-ESRGAN"),
         new("AI Upscale", "SRVGGNet x2 (Fast/Balanced, self-distilled)", null, null),
+        new("Screen Text", "PP-OCRv6 small (Apache 2.0)", "PaddlePaddle", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx"),
+        new("Translation", "ElanMT (CC BY-SA 4.0, converted to ONNX)", "ELAN MITSUA Project / Abstract Engine", "https://huggingface.co/Mitsua/elan-mt-bt-ja-en"),
         new("AI Coding", "Claude Code", "Anthropic", "https://claude.ai/code"),
     ];
 

@@ -116,6 +116,7 @@ public sealed partial class MainWindow : IEmulatorAppCommands
                 ApplyLoadedMeta(metadata, persist: false);
                 RestoreDiskLabels(host);
                 _sliceIndex = 0;
+                _translation.Reset();
                 PublishCurrentFrame();
                 return true;
             });

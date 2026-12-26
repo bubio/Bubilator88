@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+    <!-- Comes with ONNX Runtime in the app. -->
+    <PackageReference Include="System.Numerics.Tensors" Version="9.*" />
     <PackageReference Include="xunit" Version="2.*" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
   </ItemGroup>
@@ -73,6 +75,16 @@
     <Compile Include="..\Bubilator88.Windows\GameController\GameControllerMath.cs" Link="Linked\GameControllerMath.cs" />
     <Compile Include="..\Bubilator88.Windows\Ocr\OcrTypes.cs" Link="Linked\OcrTypes.cs" />
     <Compile Include="..\Bubilator88.Windows\Ocr\ImagePreprocessor.cs" Link="Linked\ImagePreprocessor.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\TextLineFinder.cs" Link="Linked\TextLineFinder.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\VoicingMarks.cs" Link="Linked\VoicingMarks.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\CharacterTable.cs" Link="Linked\CharacterTable.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\SentencePieces.cs" Link="Linked\SentencePieces.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\BeamSearch.cs" Link="Linked\BeamSearch.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\KanjiConverter.cs" Link="Linked\KanjiConverter.cs" />
+    <Compile Include="..\Bubilator88.Windows\Ocr\TranslationOverlay.cs" Link="Linked\TranslationOverlay.cs" />
+    <EmbeddedResource Include="..\Bubilator88.Windows\Ocr\PP-OCRv6-small.txt">
+      <LogicalName>Bubilator88.Ocr.PP-OCRv6-small.txt</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>
