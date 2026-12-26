@@ -101,6 +101,9 @@
                                               Click="OnVideoFilter" Tag="AIQuality" />
                 </MenuFlyoutSubItem>
                 <ToggleMenuFlyoutItem x:Name="ScanlineItem" Text="Scanlines" Click="OnScanlines" />
+                <MenuFlyoutSeparator />
+                <ToggleMenuFlyoutItem x:Name="TranslationItem" Text="Translation Overlay" Click="OnToggleTranslation"
+                                      KeyboardAcceleratorTextOverride="Ctrl+T" />
             </muxc:MenuBarItem>
 
             <muxc:MenuBarItem Title="Control">
@@ -142,15 +145,12 @@
             </local:MouseInputSurface.Template>
         </local:MouseInputSurface>
 
-        <!-- OCR text-detection overlay. Masked: no menu item or shortcut key
-             activates it (see windows/README.md) — recognition accuracy on
-             PC-88 text proved too poor to be usable. Left in place, empty,
-             so the wiring survives for a future revisit. -->
-        <Canvas x:Name="OcrOverlayCanvas" Grid.Row="1" IsHitTestVisible="False" Background="Transparent" />
+        <!-- Translated lines over the screen (MainWindow.Translation.cs). -->
+        <Canvas x:Name="TranslationCanvas" Grid.Row="1" IsHitTestVisible="False" Background="Transparent" />
 
         <!-- Status bar. Layout mirrors macOS left→right: boot mode, clock,
-             Drive 2, Drive 1 on the left; volume, fps, run-state LED on the
-             right (real-hardware drive order = Drive 2 before Drive 1). -->
+             Drive 2, Drive 1 on the left; volume, translation, fps, run-state
+             LED on the right (real-hardware drive order = Drive 2 before Drive 1). -->
         <Grid Grid.Row="2" Padding="8,3" ColumnSpacing="12"
               Background="{ThemeResource SystemControlBackgroundChromeMediumBrush}">
             <Grid.ColumnDefinitions>
@@ -213,6 +213,19 @@
                             VerticalAlignment="Center" StepFrequency="10"
                             IsThumbToolTipEnabled="True" ValueChanged="OnVolumeChanged" />
                 </StackPanel>
+                <!-- Accent colour while the overlay is shown, like macOS. -->
+                <Button Click="OnToggleTranslation" IsTabStop="False" AllowFocusOnInteraction="False"
+                        Padding="2" MinWidth="0" MinHeight="0"
+                        Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
+                        AutomationProperties.Name="Translation Overlay"
+                        ToolTipService.ToolTip="Translation Overlay (Ctrl+T)">
+                    <Grid>
+                        <FontIcon x:Name="TranslationOffIcon" Glyph="&#xE8C1;" FontSize="14"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <FontIcon x:Name="TranslationOnIcon" Glyph="&#xE8C1;" FontSize="14" Visibility="Collapsed"
+                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </Grid>
+                </Button>
                 <TextBlock x:Name="FpsLabel" FontSize="12" VerticalAlignment="Center"
                            MinWidth="52" Text="-- fps" />
                 <Ellipse x:Name="RunStateLed" Width="9" Height="9" VerticalAlignment="Center"

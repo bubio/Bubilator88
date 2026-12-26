@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -73,7 +75,7 @@ public sealed partial class MainWindow
     {
         _screen?.SetScaling(_fullscreen ? _fullscreenScaling : FullscreenScaling.Fit);
         _needsRepresent = true;
-        RelayoutOcrOverlay(); // letterbox rect changed — reposition existing OCR boxes
+        LayOutTranslation(); // the picture moved
     }
 
     private async void OnSettings(object sender, RoutedEventArgs e)
@@ -270,19 +272,9 @@ public sealed partial class MainWindow
 
         panel.Children.Add(Section("Fullscreen", new[] { (FrameworkElement)fit, integer, aspect43, caption }));
 
-        var model = AIModelStore.Quality;
-        var modelStatus = Caption(AIModelStore.Shared.IsInstalled(model)
-            ? "Quality (Real-ESRGAN x2): downloaded"
-            : "Quality (Real-ESRGAN x2): not downloaded");
-        var deleteModel = new Button
-        {
-            Content = "Delete downloaded model",
-            IsEnabled = AIModelStore.Shared.IsInstalled(model),
-        };
-        deleteModel.Click += async (_, _) =>
-        {
-            deleteModel.IsEnabled = false;
-            try
+        panel.Children.Add(Section("AI Models",
+        [
+            .. DownloadedModelRow("Quality (Real-ESRGAN x2)", [AIModelStore.Quality], async () =>
             {
                 if (_videoFilter == "AIQuality")
                 {
@@ -291,18 +283,42 @@ public sealed partial class MainWindow
                     SyncVideoFilterMenu();
                     ApplyVideoFilter();
                 }
-                if (_screen is not null) await _screen.ReleaseAiModelAsync(model.Name);
-                AIModelStore.Shared.Remove(model);
-                modelStatus.Text = "Quality (Real-ESRGAN x2): not downloaded";
+                if (_screen is not null) await _screen.ReleaseAiModelAsync(AIModelStore.Quality.Name);
+            }),
+            .. DownloadedModelRow("Translation Overlay", AIModelStore.Translation, HideTranslationAsync),
+        ]));
+        return panel;
+    }
+
+    /// <summary>The state of downloaded models and a button to delete them.
+    /// <paramref name="release"/> closes them first.</summary>
+    private FrameworkElement[] DownloadedModelRow(string name, IReadOnlyList<DownloadableAIModel> models,
+        Func<Task> release)
+    {
+        var store = AIModelStore.Shared;
+        var status = Caption($"{name}: {(store.AreInstalled(models) ? "downloaded" : "not downloaded")}");
+        var delete = new Button
+        {
+            Content = "Delete downloaded model",
+            // A running download would go on and leave only some of the models.
+            IsEnabled = models.Any(store.IsInstalled) && _aiDownloadTask is null or { IsCompleted: true },
+        };
+        delete.Click += async (_, _) =>
+        {
+            delete.IsEnabled = false;
+            try
+            {
+                await release();
+                foreach (var model in models) store.Remove(model);
+                status.Text = $"{name}: not downloaded";
             }
             catch (Exception ex)
             {
-                modelStatus.Text = $"Could not delete model: {ex.Message}";
-                deleteModel.IsEnabled = true;
+                status.Text = $"Could not delete model: {ex.Message}";
+                delete.IsEnabled = true;
             }
         };
-        panel.Children.Add(Section("AI Model", new FrameworkElement[] { modelStatus, deleteModel }));
-        return panel;
+        return [status, delete];
     }
 
     private FrameworkElement BuildAudioTab()

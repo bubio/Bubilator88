@@ -23,6 +23,7 @@ C ABI の公開や試作コードの存在だけでは対応済みとしてい�
 | 空ディスク作成 | 対応 | 2D / 2DD / 2HD、N88-BASIC 初期化の切替、作成後の自動マウント。既定は 2DD・初期化あり |
 | 画面フィルター | 対応 | None / Linear / Bicubic / CRT / xBRZ / Enhanced、スキャンライン。Metal の代わりに D3D11 を使用 |
 | AI アップスケール | 対応 | Fast / Balanced / Quality の 3 モデル。Fast・Balanced 同梱、Quality は確認後に任意ダウンロード。進捗・再試行・キャンセル・検証・削除に対応 |
+| 翻訳オーバーレイ | 一部対応 | View メニュー・Ctrl+T・ステータスバーのアイコン（表示中はアクセント色）。画面の日本語を端末内で英語に訳す。初回に OCR と翻訳のモデル（約 177MB）をダウンロードし、設定から削除できる。訳は英語のみ（macOS は言語を選択可）。かなだけの文は Microsoft IME で漢字に直してから訳すため、Windows に日本語入力がない環境では訳の質が落ちる |
 | 表示サイズ | 対応 | ×1 / ×2 / ×4、フルスクリーン、Fit / 整数 / 4:3 補正、ウィンドウ位置・倍率の保存 |
 | 通常音声・音量・バッファ調整 | 対応 | XAudio2、適応レート制御、等速時の音声サブフレーム化。エミュレーションと表示は別スレッド |
 | 疑似ステレオ・CD Mix | 対応 | CD Mix は出力音のローパス＋リバーブ。CD-ROM 対応とは別の機能 |
@@ -62,7 +63,6 @@ C ABI の公開や試作コードの存在だけでは対応済みとしてい�
 | 特殊キー再割当・ローマ字かな入力 | 特殊キーのカスタマイズ、ローマ字からかな入力 | 固定のキーマッピング・テンキー代用のみ |
 | テキストのコピー＆ペースト | 画面文字をコピー、文字列を擬似キー入力 | 通常 UI に文字列のコピー・貼付操作なし。Ctrl+Shift+C は画像コピー |
 | コントローラーの機種別設定・振動 | モデル別マッピング、ブランド別アイコン、SSG 効果音連動の触覚フィードバック | 全機種共通のマッピング。振動出力なし |
-| OCR・翻訳オーバーレイ | Apple Vision OCR＋Translation | OCR は試作コードのみで UI から無効化。翻訳バックエンドは未実装 |
 | テキストを除外したスキャンライン | テキスト画素の減光を除外 | D3D11 シェーダー未対応。スキャンライン自体は使用可能 |
 | 操作スクリプトの実行・記録 UI | スクリプト実行・記録 | アプリの操作 UI なし。共通コアの MCP ツールとは区別する |
 | 開発・デバッグ用ウィンドウ | Develop メニューの各種検査 UI | 対応するウィンドウなし。MCP のデバッグツールは利用可能 |
@@ -70,10 +70,6 @@ C ABI の公開や試作コードの存在だけでは対応済みとしてい�
 | Discord への表示 | プレイ中のゲームを Discord Rich Presence で表示 | 設定・連携処理なし |
 | リセット・ステート読込時の演出 | リセット時のディゾルブ、ステート読込時の歪みウェーブ。それぞれ ON / OFF | 設定・描画処理なし |
 | UI のローカライズ | String Catalog による多言語 UI | Windows UI は英語文字列で実装 |
-
-OCR の試作は `Ocr/` とフレームループに残っていますが、PC-8801 の小さい文字に対する
-認識精度が不十分なため、View メニュー・Ctrl+T の入口を設けていません。
-コードの存在を理由に翻訳機能が利用できるとは扱わないでください。
 
 比較元は macOS の `Bubilator88/App/Commands/`・`Bubilator88/Views/Settings/` と、
 Windows の `MainWindow.xaml`・`MainWindow.*.cs`・`EmulatorHost*.cs`・`App.xaml.cs` です。
@@ -88,6 +84,7 @@ Windows の `MainWindow.xaml`・`MainWindow.*.cs`・`EmulatorHost*.cs`・`App.xa
 | `EmulatorHost*.cs` / `EmulationLoop.cs` / `FramePublisher.cs` | コアの排他・メディア操作、専用実行スレッド、3 スロットのフレーム受渡し |
 | `MainWindow.xaml` / `MainWindow.*.cs` | メニュー、設定、入力、メディア、保存、MCP、更新確認 |
 | `D3DScreen.cs` / `AiUpscaler.cs` / `AIModelStore.cs` | D3D11 描画、AI 推論、モデルのダウンロード・検証・保存 |
+| `Ocr/` / `MainWindow.Translation.cs` | 翻訳オーバーレイ。文字の行の検出、OCR（PP-OCRv6 small）、かな漢字変換、英訳（ElanMT）、表示 |
 | `XAudioSink.cs` / `FddSound.cs` | 通常音声・FDD 音の再生 |
 | `KeyMapping.cs` / `GameController/` | キーボード・ゲームコントローラー入力 |
 | `DiskWriteBack.cs` / `DiskWriteBackIO.cs` / `MainWindow.DiskWriteBack.cs` | 書込み通知の監視、100ms の待機、D88 の対象イメージ置換、回復保存 |

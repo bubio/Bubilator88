@@ -1,2 +1,4 @@
 *.onnx filter=lfs diff=lfs merge=lfs -text
 *.pth filter=lfs diff=lfs merge=lfs -text
+# Embedded and split on LF.
+windows/Bubilator88.Windows/Ocr/PP-OCRv6-small.txt -text

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,23 +18,33 @@ public sealed partial class MainWindow
     private Task? _aiDownloadTask;
     private bool _aiResumeAfterwards;
 
-    /// <summary>Offer the missing model over the screen. The menu and emulator
-    /// remain usable while the transfer is in progress.</summary>
     private void ShowQualityModelPanel()
+        => ShowModelPanel("Quality AI model", "Download Real-ESRGAN x2 ({0} MB) for the Quality filter?",
+            [AIModelStore.Quality], () =>
+            {
+                _videoFilter = "AIQuality";
+                SaveSettings();
+                ApplyVideoFilter();
+            });
+
+    /// <summary>Offer the missing models over the screen. The menu and emulator
+    /// remain usable while the transfer is in progress.</summary>
+    private void ShowModelPanel(string title, string question, IReadOnlyList<DownloadableAIModel> models,
+        Action installed)
     {
         if (_aiDownloadPanel is not null || _dialogOpen) return;
         _aiResumeAfterwards = !_paused;
         if (_aiResumeAfterwards) OnPauseResume(this, EmptyArgs);
 
-        var model = AIModelStore.Quality;
+        long byteCount = models.Sum(m => m.ByteCount);
         var status = new TextBlock
         {
-            Text = $"Download Real-ESRGAN x2 ({model.ByteCount / 1_000_000} MB) for the Quality filter?",
+            Text = string.Format(question, byteCount / 1_000_000),
             TextWrapping = TextWrapping.Wrap,
         };
         var progress = new ProgressBar
         {
-            Minimum = 0, Maximum = model.ByteCount, Visibility = Visibility.Collapsed,
+            Minimum = 0, Maximum = byteCount, Visibility = Visibility.Collapsed,
         };
         var action = new Button { Content = "Download" };
         var cancel = new Button { Content = "Cancel" };
@@ -40,7 +52,7 @@ public sealed partial class MainWindow
         buttons.Children.Add(action);
         buttons.Children.Add(cancel);
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new TextBlock { Text = "Quality AI model", FontSize = 18 });
+        body.Children.Add(new TextBlock { Text = title, FontSize = 18 });
         body.Children.Add(status);
         body.Children.Add(progress);
         body.Children.Add(buttons);
@@ -71,7 +83,7 @@ public sealed partial class MainWindow
             status.Text = "Downloading…";
             _aiDownloadCancellation?.Dispose();
             _aiDownloadCancellation = new CancellationTokenSource();
-            _aiDownloadTask = DownloadQualityModelAsync(model, status, progress, action,
+            _aiDownloadTask = DownloadModelsAsync(models, installed, status, progress, action,
                 _aiDownloadCancellation.Token);
         };
         cancel.Click += async (_, _) =>
@@ -79,12 +91,12 @@ public sealed partial class MainWindow
             cancel.IsEnabled = false;
             _aiDownloadCancellation?.Cancel();
             if (_aiDownloadTask is not null) await _aiDownloadTask;
-            CloseQualityModelPanel();
+            CloseModelPanel();
         };
     }
 
-    private async Task DownloadQualityModelAsync(DownloadableAIModel model, TextBlock status,
-        ProgressBar progress, Button action, CancellationToken token)
+    private async Task DownloadModelsAsync(IReadOnlyList<DownloadableAIModel> models, Action installed,
+        TextBlock status, ProgressBar progress, Button action, CancellationToken token)
     {
         try
         {
@@ -92,15 +104,12 @@ public sealed partial class MainWindow
             var reporter = new Progress<long>(bytes =>
             {
                 progress.Value = bytes;
-                status.Text = $"Downloaded {bytes / 1_000_000.0:0.0} / {model.ByteCount / 1_000_000.0:0.0} MB";
+                status.Text = $"Downloaded {bytes / 1_000_000.0:0.0} / {progress.Maximum / 1_000_000:0.0} MB";
             });
-            await AIModelStore.Shared.DownloadAsync(model, client, reporter, token);
+            await AIModelStore.Shared.DownloadAsync(models, client, reporter, token);
             if (token.IsCancellationRequested || _aiDownloadPanel is null) return;
-            _videoFilter = "AIQuality";
-            SaveSettings();
-            SyncVideoFilterMenu();
-            ApplyVideoFilter();
-            CloseQualityModelPanel();
+            installed();
+            CloseModelPanel();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -113,7 +122,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private void CloseQualityModelPanel()
+    private void CloseModelPanel()
     {
         if (_aiDownloadPanel is null) return;
         Root.Children.Remove(_aiDownloadPanel);
@@ -124,6 +133,7 @@ public sealed partial class MainWindow
         if (_aiResumeAfterwards && _paused) OnPauseResume(this, EmptyArgs);
         _aiResumeAfterwards = false;
         SyncVideoFilterMenu();
+        SyncTranslationState();
         RestoreEmulatorFocus();
     }
 }

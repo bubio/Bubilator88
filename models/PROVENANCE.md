@@ -72,6 +72,26 @@ and must keep finding the old file. `release.yml` ignores `models-*` tags, so
 publishing one does not build a DMG or bump the Homebrew cask — but that holds
 only for tags on a commit that already carries the exclusion.
 
+## Translation overlay (Windows)
+
+The Windows shell reads the screen with PP-OCRv6 small and translates with
+ElanMT. Neither is in this repository: the app downloads both from the
+`models-v1` release, against the manifest in
+`windows/Bubilator88.Windows/AIModelStore.cs`.
+
+| File | Source | Licence |
+|------|--------|---------|
+| `PP-OCRv6_small_rec.onnx` | [PaddlePaddle/PP-OCRv6_small_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx) at `b8f84f0b80c529de40b4fbb3544b84fa7233a513`, `inference.onnx` unchanged | Apache-2.0 |
+| `ElanMT_ja_en_encoder.onnx`, `ElanMT_ja_en_decoder.onnx` | [Mitsua/elan-mt-bt-ja-en](https://huggingface.co/Mitsua/elan-mt-bt-ja-en) at `539f80eb05306e27a166b45e4264c7fa2eb4de97`, converted by `scripts/convert_elanmt_onnx.py` | CC BY-SA 4.0 |
+
+`Ocr/PP-OCRv6-small.txt` in the shell is the character table of the first model,
+written by `scripts/make_ppocr_dict.py` from its `inference.yml`. The two belong
+together: a new model needs a new table.
+
+CC BY-SA asks for credit, a link to the licence and a note of the changes. They
+are in the metadata of the converted files and in the About dialog, and belong in
+the release notes too.
+
 ## Model architectures
 
 All are x2 super-resolution: 640×400 → 1280×800, RGB, input/output float[0,1] CHW.

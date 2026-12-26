@@ -57,6 +57,34 @@ public sealed class AIModelStoreTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Fact]
+    public async Task DownloadsWhatIsMissingAndCountsAllBytes()
+    {
+        byte[] bytes = "verified model"u8.ToArray();
+        DownloadableAIModel first = Model(bytes) with { Name = "first" }, second = Model(bytes) with { Name = "second" };
+        string root = NewRoot();
+        try
+        {
+            using var client = Client(bytes);
+            var store = new AIModelStore(root);
+            await store.DownloadAsync(first, client, null, CancellationToken.None);
+            Assert.False(store.AreInstalled([first, second]));
+
+            var progress = new LastProgress();
+            await store.DownloadAsync([first, second], client, progress, CancellationToken.None);
+
+            Assert.True(store.AreInstalled([first, second]));
+            Assert.Equal(2 * bytes.Length, progress.Value);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class LastProgress : IProgress<long>
+    {
+        public long Value;
+        public void Report(long value) => Value = value;
+    }
+
     private static DownloadableAIModel Model(byte[] bytes, bool wrongSize = false, bool wrongHash = false)
         => new("test", new Uri("https://example.invalid/test.onnx"),
             wrongHash ? new string('0', 64) : Convert.ToHexString(SHA256.HashData(bytes)),
