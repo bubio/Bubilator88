@@ -478,6 +478,38 @@ struct ScreenSpeakerTests {
     speaker.disable()
   }
 
+  /// The prompt is off when other text appears, before or while it is read.
+  @Test(arguments: [false, true])
+  func blinkingPromptThatWasDroppedIsReadLater(isSpeaking: Bool) async throws {
+    let prompt = (x: 200, y: 300, text: "スペースキーを押してください")
+    let story = (x: 0, y: 40, text: "昔々のことだった。")
+    let more = (x: 0, y: 160, text: "竜が現れた。")
+    let first = isSpeaking ? [prompt] : [story, prompt]
+    let rest = isSpeaking ? [more] : [story, more]
+    func show(_ lines: [(x: Int, y: Int, text: String)]) {
+      var screen = Screen()
+      screen.lines = lines
+      self.show(screen)
+    }
+    voice.holds = true
+    speaker.enable()
+    show(first)
+    try await waitUntil { voice.said == [first[0].text] }
+    show(rest)
+    try await Task.sleep(for: .milliseconds(900))
+    show(rest + [prompt])
+    try await Task.sleep(for: .milliseconds(900))
+    voice.holds = false
+    try await waitUntil { voice.finished.contains(prompt.text) }
+    #expect(voice.finished == rest.map(\.text) + [prompt.text])
+    // Now that it was read, it only blinks.
+    show(rest)
+    show(rest + [prompt])
+    try await Task.sleep(for: .milliseconds(900))
+    #expect(voice.finished.count == rest.count + 1)
+    speaker.disable()
+  }
+
   @Test func disablingStopsSpeech() async throws {
     voice.holds = true
     speaker.enable()

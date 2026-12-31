@@ -48,6 +48,11 @@ nonisolated struct SpeechTracker {
     lines.contains { utterance.lines.contains($0.id) }
   }
 
+  /// It was not read to its end, so it is new if it blinks back.
+  mutating func forget(_ utterance: Utterance) {
+    gone.removeAll { utterance.lines.contains($0.line.id) }
+  }
+
   mutating func observe(_ reading: ScreenReading, at now: ContinuousClock.Instant) {
     let before = lines
     var known = lines

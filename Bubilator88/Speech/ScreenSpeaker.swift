@@ -116,9 +116,11 @@ final class ScreenSpeaker {
     guard !new.isEmpty else { return }
     // The player has moved on from text that is gone. Without anything new to
     // say, it is still read to the end.
+    for sentence in queue where !tracker.isOnScreen(sentence.source) { tracker.forget(sentence.source) }
     queue.removeAll { !tracker.isOnScreen($0.source) }
     // In a scrolling log that would cut off every sentence.
     if let speaking, !tracker.isScrolling, !tracker.isOnScreen(speaking) {
+      tracker.forget(speaking)
       speech?.cancel()
       speech = nil
       self.speaking = nil
