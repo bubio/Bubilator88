@@ -169,7 +169,7 @@ final class ScreenSpeaker {
     return Task { [synthesize] in try await synthesize(text, style) }
   }
 
-  private var volume: Float? { isPaused ? nil : isMuted ? 0 : Settings.shared.volume }
+  private var volume: Float? { isPaused ? nil : isMuted ? 0 : Settings.shared.speechVolume }
 
   private static func playWAV(_ data: Data, volume: @escaping @MainActor () -> Float?) async throws {
     let player = try AVAudioPlayer(data: data)

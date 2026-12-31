@@ -2127,6 +2127,17 @@
         }
       }
     },
+    "Default" : {
+      "comment" : "Mark on a slider",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初期値"
+          }
+        }
+      }
+    },
     "Delete" : {
       "comment" : "Button that deletes a downloaded AI model",
       "localizations" : {

@@ -361,7 +361,7 @@ struct ScreenSpeakerTests {
     speaker.enable()
     show(Screen((0, 300, "ドアを開けた。")))
     try await waitUntil { voice.said.count == 1 }
-    #expect(voice.volume() == Settings.shared.volume)
+    #expect(voice.volume() == Settings.shared.speechVolume)
     speaker.isMuted = true
     #expect(voice.volume() == 0)
     speaker.isPaused = true

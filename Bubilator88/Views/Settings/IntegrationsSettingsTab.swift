@@ -28,6 +28,23 @@ struct IntegrationsSettingsTab: View {
 
       Section("Read Screen Aloud (VOICEVOX)") {
         SpeechVoicePicker(style: $settings.speechStyle)
+        LabeledContent("Volume") {
+          // The slider's own value labels would be centered on the mark's text too.
+          HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "speaker.fill")
+              .foregroundStyle(.secondary)
+            Slider(value: $settings.speechVolume, in: 0...1) {
+              Text("Volume")
+            } currentValueLabel: {
+              EmptyView()
+            } ticks: {
+              SliderTick(Settings.defaultSpeechVolume) { Text("Default", comment: "Mark on a slider") }
+            }
+            .labelsHidden()
+            Image(systemName: "speaker.wave.3.fill")
+              .foregroundStyle(.secondary)
+          }
+        }
       }
       .onChange(of: settings.speechStyle) { viewModel.speaker.readAgain() }
 

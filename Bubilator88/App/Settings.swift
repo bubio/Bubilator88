@@ -118,6 +118,7 @@ final class Settings {
 
     // Reading aloud
     static let speechStyle               = "speechStyle"
+    static let speechVolume              = "speechVolume"
 
     // Recent files
     static let recentDiskFiles           = "recentDiskFiles"
@@ -664,6 +665,13 @@ final class Settings {
     didSet { UserDefaults.standard.set(speechStyle, forKey: Keys.speechStyle) }
   }
 
+  static let defaultSpeechVolume: Float = 0.5
+
+  /// How loud the screen is read aloud (0.0–1.0), whatever the master volume.
+  var speechVolume = Settings.defaultSpeechVolume {
+    didSet { UserDefaults.standard.set(speechVolume, forKey: Keys.speechVolume) }
+  }
+
   /// Keyboard layout detection mode.
   var keyboardLayout: KeyboardLayout = .auto {
     didSet { UserDefaults.standard.set(keyboardLayout.rawValue, forKey: Keys.keyboardLayout) }
@@ -1011,6 +1019,9 @@ final class Settings {
     }
     if let v = UserDefaults.standard.object(forKey: Keys.speechStyle) as? Int {
       speechStyle = v
+    }
+    if let v = UserDefaults.standard.object(forKey: Keys.speechVolume) {
+      speechVolume = min(1.0, max(0.0, (v as? NSNumber)?.floatValue ?? Settings.defaultSpeechVolume))
     }
     loadRecentFiles()
   }
