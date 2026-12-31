@@ -75,6 +75,10 @@ Adds a slight delay difference between left and right to the mono sound output, 
 
 Uses Apple Vision OCR and the Translation framework to recognise and translate Japanese text on the screen in real time, overlaid on the display.
 
+### Read Screen Aloud
+
+Reads Japanese text on the screen aloud, in a voice from [VOICEVOX](https://voicevox.hiroshiba.jp/). Start VOICEVOX, then turn on View › Read Screen Aloud.
+
 ### Haptic Feedback
 
 Uses the vibration of game controllers, giving haptic feedback in step with SSG sound effects.

@@ -141,6 +141,9 @@
       "features.discord.title": "Discord",
       "features.discord.body":
         "Show the game you're playing on your Discord profile, with how long you've been playing. No sign-in needed.",
+      "features.speech.title": "Read Screen Aloud",
+      "features.speech.body":
+        "Hear Japanese text on the screen as it appears, in the VOICEVOX voice of your choice. Needs VOICEVOX running on your Mac.",
 
       "req.title": "Requirements",
       "req.os": "macOS 26.0 (Tahoe) or later",
@@ -328,6 +331,9 @@
       "features.discord.title": "Discord 連携",
       "features.discord.body":
         "プレイ中のゲームとプレイ時間を Discord のプロフィールに表示。サインインは不要です。",
+      "features.speech.title": "画面の読み上げ",
+      "features.speech.body":
+        "画面に出た日本語の文章を、好きな VOICEVOX の声で読み上げます。Mac で VOICEVOX を起動しておく必要があります。",
 
       "req.title": "動作環境",
       "req.os": "macOS 26.0 (Tahoe) 以降",
