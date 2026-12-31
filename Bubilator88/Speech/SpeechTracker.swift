@@ -152,8 +152,13 @@ nonisolated struct SpeechTracker {
         // Reading the same text twice settles it next to a blinking cursor.
         line.since + Self.settleTime <= (isStill ? now : line.lastRead)
       }
-      // A log that keeps scrolling never settles as a whole.
-      let block = settled.count == block.count ? block : settled.filter(\.hasScrolled)
+      // A log that keeps scrolling never settles as a whole, and a page that
+      // is written line by line only at its end. Until then its first rows are
+      // taken, up to one that ends a sentence.
+      let waiting = Set(block.map(\.id)).subtracting(settled.map(\.id))
+      let written = block.prefix { !waiting.contains($0.id) }
+      let end = written.lastIndex { Self.endsSentence($0.text) }.map { $0 + 1 } ?? 0
+      let block = waiting.isEmpty ? block : block[..<end] + block[end...].filter { $0.hasScrolled && !waiting.contains($0.id) }
       guard !block.isEmpty else { continue }
       let ids = Set(block.map(\.id))
       for i in lines.indices where ids.contains(lines[i].id) { lines[i].isDone = true }
@@ -178,6 +183,10 @@ nonisolated struct SpeechTracker {
 
   private static func covers(_ whole: CGRect, _ part: CGRect) -> Bool {
     whole.contains(CGPoint(x: part.midX, y: part.midY))
+  }
+
+  private static func endsSentence(_ text: String) -> Bool {
+    text.last { !"」』".contains($0) }.map { "。！？!?".contains($0) } ?? false
   }
 
   /// Whether two boxes begin at the same place.

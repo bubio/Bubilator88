@@ -264,6 +264,29 @@ struct SpeechTrackerTests {
     #expect(!tracker.isWaiting)
   }
 
+  @Test mutating func readsEachSentenceOfAPageBeingWritten() {
+    let rows = ["俺の名は哲也。", "ひょんな事からその日俺は", "カームという少女に出会った。", "何故か愛し合う（？）", "ようになり、"]
+    var said: [String] = []
+    var time = 0
+    for (i, row) in rows.enumerated() {
+      for length in 1...row.count {
+        var screen = Screen()
+        screen.lines = rows[..<i].enumerated().map { (0, 40 + $0 * 24, $1) } + [(0, 40 + i * 24, String(row.prefix(length)))]
+        time += 120
+        let now = start + .milliseconds(time)
+        tracker.observe(screen.reading(), at: now)
+        let new = tracker.takeSettled(at: now, current: screen.pixels).map(\.text)
+        // Long before the page is complete.
+        if i == 1, length == row.count { #expect(said == ["俺の名は哲也。"]) }
+        said += new
+        if i == 4, length == row.count {
+          said += tracker.takeSettled(at: now + .milliseconds(600), current: screen.pixels).map(\.text)
+        }
+      }
+    }
+    #expect(said == ["俺の名は哲也。", "ひょんな事からその日俺はカームという少女に出会った。", "何故か愛し合う（？）ようになり、"])
+  }
+
   @Test mutating func pausesAfterAShortRow() {
     #expect(show(Screen((0, 300, "ひょんな事から"), (0, 320, "俺はカームという少女に出会った。")), at: 0)
       == ["ひょんな事から、俺はカームという少女に出会った。"])
