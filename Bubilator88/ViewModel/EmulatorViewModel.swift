@@ -1253,8 +1253,8 @@ final class EmulatorViewModel {
     showToast("Running")
   }
 
-  /// Internal tear-down of the run loop. Stops Metal, audio, FDD
-  /// sound, and game controller, but preserves all emulator state
+  /// Internal tear-down of the run loop. Stops Metal, audio and FDD
+  /// sound, but keeps the game controller and preserves all emulator state
   /// (CPU registers, memory, CRTC, YM2608) so the next `start()`
   /// resumes from exactly where we left off. The loop is quiet when it
   /// returns. Callers that need user-visible "pause" semantics should go
@@ -1306,7 +1306,7 @@ final class EmulatorViewModel {
     metalView?.stopEmulation()
     audio.stop()
     fddSound.stop()
-    gameController.stop()
+    gameController.suspend()
 
     fps = 0.0
   }

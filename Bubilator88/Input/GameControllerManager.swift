@@ -557,10 +557,14 @@ final class GameControllerManager {
 
   /// Whether the handlers are installed. Both `start` and `stop` may be
   /// called more than once, from emulation and from Settings.
-  private var isStarted = false
+  private(set) var isStarted = false
 
+  /// Take the controller, or bring its haptics back after `suspend()`.
   func start(viewModel: EmulatorViewModel) {
-    guard !isStarted else { return }
+    guard !isStarted else {
+      if haptics == nil { startHaptics() }
+      return
+    }
     isStarted = true
     self.viewModel = viewModel
 
@@ -580,6 +584,16 @@ final class GameControllerManager {
     refreshState()
   }
 
+  /// The run loop stopped. The controller stays connected, so that a button
+  /// mapped to a host shortcut still works while paused (Resume above all).
+  /// Only what belongs to the running machine goes: held keys and haptics.
+  func suspend() {
+    releaseAllKeys()
+    haptics?.stop()
+    haptics = nil
+  }
+
+  /// Let go of the controller: the user turned it off in Settings.
   func stop() {
     isStarted = false
     GCController.stopWirelessControllerDiscovery()
@@ -696,16 +710,18 @@ final class GameControllerManager {
     activeController = controller
     reconfigureHandlers()
 
-    // Set up haptics for SSG noise-driven feedback
-    haptics?.stop()
-    if Settings.shared.controllerHapticEnabled {
-      let h = ControllerHaptics(controller: controller)
-      h.start()
-      haptics = h
-    } else {
-      haptics = nil
-    }
+    startHaptics()
     refreshState()
+  }
+
+  /// Set up haptics for SSG noise-driven feedback, if the user wants them.
+  private func startHaptics() {
+    haptics?.stop()
+    haptics = nil
+    guard let activeController, Settings.shared.controllerHapticEnabled else { return }
+    let h = ControllerHaptics(controller: activeController)
+    h.start()
+    haptics = h
   }
 
   private func clearHandlers(on controller: GCController) {
@@ -866,6 +882,8 @@ final class GameControllerManager {
   private func handlePC88Key(_ key: PC88Key, pressed: Bool) {
     guard let vm = viewModel else { return }
     if pressed {
+      // As in `keyDown(_:)`: nothing reaches the machine from the zone editor.
+      guard !vm.isEditingClickZones else { return }
       pressedKeys.insert(key)
       vm.pressKey(key)
     } else {
