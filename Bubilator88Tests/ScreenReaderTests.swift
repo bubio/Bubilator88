@@ -213,6 +213,47 @@ struct ScreenReaderTests {
     #expect(manager.ocrDetectionRects.isEmpty)
   }
 
+  /// Has OCR fail on frame `n`, and waits until that has been dealt with.
+  private func fail(_ n: Int) async {
+    reader.sample(OCRFrame(sequence: UInt64(n), pixels: screen()), immediate: true)
+    await vision.waitForCall(n)
+    await vision.release(nil)
+    for _ in 0..<1000 { await Task.yield() }
+  }
+
+  @Test func repeatedFailureIsReportedOnce() async {
+    var reports = 0
+    reader.onFailure = { reports += 1 }
+    reader.start(.speech)
+    // A paused machine has only one frame to read.
+    await fail(1)
+    #expect(reports == 1)
+    await fail(2)
+    await fail(3)
+    #expect(reports == 1)
+    // The user turns it off and on.
+    reader.stop(.speech)
+    reader.start(.speech)
+    await fail(4)
+    #expect(reports == 2)
+    // It works, then fails again.
+    reader.sample(OCRFrame(sequence: 5, pixels: screen(look: 2)), immediate: true)
+    await vision.waitForCall(5)
+    await vision.release(lines)
+    while reader.latest == nil { await Task.yield() }
+    for _ in 0..<1000 { await Task.yield() }
+    await fail(6)
+    #expect(reports == 3)
+  }
+
+  @Test func failureIsNotReportedForPromptsAlone() async {
+    var reports = 0
+    reader.onFailure = { reports += 1 }
+    reader.start(.prompts)
+    for n in 1...3 { await fail(n) }
+    #expect(reports == 0)
+  }
+
   /// Text written while the text display is off changes no pixel.
   @Test func newTextOnTheSamePictureIsReadAgain() {
     var schedule = OCRSchedule()

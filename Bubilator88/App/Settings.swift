@@ -116,6 +116,9 @@ final class Settings {
     // Translation
     static let translationTargetLanguage = "translationTargetLanguage"
 
+    // Reading aloud
+    static let speechStyle               = "speechStyle"
+
     // Recent files
     static let recentDiskFiles           = "recentDiskFiles"
     static let recentTapeFiles           = "recentTapeFiles"
@@ -655,6 +658,12 @@ final class Settings {
     didSet { UserDefaults.standard.set(translationTargetLanguage, forKey: Keys.translationTargetLanguage) }
   }
 
+  /// The VOICEVOX voice that reads the screen aloud, as a style ID.
+  /// 3 is ずんだもん (ノーマル).
+  var speechStyle: Int = 3 {
+    didSet { UserDefaults.standard.set(speechStyle, forKey: Keys.speechStyle) }
+  }
+
   /// Keyboard layout detection mode.
   var keyboardLayout: KeyboardLayout = .auto {
     didSet { UserDefaults.standard.set(keyboardLayout.rawValue, forKey: Keys.keyboardLayout) }
@@ -999,6 +1008,9 @@ final class Settings {
     }
     if let v = UserDefaults.standard.string(forKey: Keys.translationTargetLanguage) {
       translationTargetLanguage = v
+    }
+    if let v = UserDefaults.standard.object(forKey: Keys.speechStyle) as? Int {
+      speechStyle = v
     }
     loadRecentFiles()
   }

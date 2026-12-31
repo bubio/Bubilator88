@@ -204,6 +204,7 @@ extension EmulatorViewModel {
     }
 
     clearCDDisplay()
+    forgetScreen()
 
     if let setupError {
       // The machine is reset and has whatever the setup got to mount.

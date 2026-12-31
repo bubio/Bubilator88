@@ -210,6 +210,7 @@ extension EmulatorViewModel {
     }
     rewindSnapshotCount = rewindStartSnapshotCount
     rewindFrozenThumbnails = frozen
+    speaker.isRewinding = true
     rewindSound.start(volume: volume)
   }
 
@@ -224,6 +225,8 @@ extension EmulatorViewModel {
       s.rewind.endHold()
     }
     rewindSound.stop()
+    speaker.isRewinding = false
+    if !isLoopActive { readStoppedScreen() }
     audio.setVolume(preRewindVolume)
     releaseAllKeys()
     clearRewindBuffer()
@@ -281,6 +284,7 @@ extension EmulatorViewModel {
     }
     clearRewindBuffer()
     releaseAllKeys()
+    forgetScreen()
     // The restored state carries its own cassette contents, so the mount may
     // have changed. Refresh under the queue rather than letting the UI read the
     // deck, and rather than waiting on the 4Hz sampler.

@@ -459,6 +459,7 @@ extension EmulatorViewModel {
       dumpTextDMASnapshotIfRequested(s)
       #endif
     }
+    readStoppedScreen()
   }
 
   // MARK: - Screenshot

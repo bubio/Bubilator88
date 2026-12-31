@@ -1237,6 +1237,17 @@
         }
       }
     },
+    "Can't connect to VOICEVOX" : {
+      "comment" : "Toast",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VOICEVOX に接続できません"
+          }
+        }
+      }
+    },
     "Can't Load Disk Image" : {
       "comment" : "Disk load failure alert title",
       "localizations" : {
@@ -1244,6 +1255,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ディスクイメージを読み込めません"
+          }
+        }
+      }
+    },
+    "Can't read the text on the screen. Restart Bubilator88." : {
+      "comment" : "Toast",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面の文字を読み取れません。Bubilator88 を再起動してください"
           }
         }
       }
@@ -5167,6 +5189,26 @@
         }
       }
     },
+    "Read Screen Aloud" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面の読み上げ"
+          }
+        }
+      }
+    },
+    "Read Screen Aloud (VOICEVOX)" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面の読み上げ (VOICEVOX)"
+          }
+        }
+      }
+    },
     "Recent CDs" : {
       "localizations" : {
         "ja" : {
@@ -6675,6 +6717,16 @@
         }
       }
     },
+    "Start VOICEVOX to choose a voice." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VOICEVOX を起動すると声を選べます。"
+          }
+        }
+      }
+    },
     "Startup" : {
       "localizations" : {
         "ja" : {
@@ -7016,6 +7068,16 @@
         }
       }
     },
+    "Style" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スタイル"
+          }
+        }
+      }
+    },
     "Sub CPU PC at the time of the access" : {
       "localizations" : {
         "ja" : {
@@ -7350,6 +7412,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "画面を取得できません。"
+          }
+        }
+      }
+    },
+    "The selected voice isn't in VOICEVOX" : {
+      "comment" : "Toast",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した声が VOICEVOX にありません"
           }
         }
       }
@@ -7846,6 +7919,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "録画を停止しました"
+          }
+        }
+      }
+    },
+    "Voice" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "声"
           }
         }
       }

@@ -26,6 +26,10 @@ struct IntegrationsSettingsTab: View {
       }
       .onChange(of: settings.discordPresence) { viewModel.updateDiscordPresence() }
 
+      Section("Read Screen Aloud (VOICEVOX)") {
+        SpeechVoicePicker(style: $settings.speechStyle)
+      }
+
       Section("AI Tool Control (MCP)") {
         Toggle(isOn: $viewModel.automationEnabled) {
           Text("Allow control from AI tools")
@@ -44,6 +48,47 @@ struct IntegrationsSettingsTab: View {
       }
     }
     .formStyle(.grouped)
+  }
+}
+
+/// The voices of the running VOICEVOX engine.
+private struct SpeechVoicePicker: View {
+  @Binding var style: Int
+  @State private var speakers: [VoicevoxClient.Speaker] = []
+
+  private var speaker: VoicevoxClient.Speaker? {
+    speakers.first { $0.styles.contains { $0.id == style } }
+  }
+
+  var body: some View {
+    Group {
+      if speakers.isEmpty {
+        Text("Start VOICEVOX to choose a voice.")
+          .settingsDescriptionStyle()
+      } else {
+        Picker("Voice", selection: Binding(
+          get: { speaker?.name },
+          set: { name in
+            if let first = speakers.first(where: { $0.name == name })?.styles.first { style = first.id }
+          }
+        )) {
+          if speaker == nil { Text(verbatim: "—").tag(String?.none) }
+          ForEach(speakers) { Text(verbatim: $0.name).tag(Optional($0.name)) }
+        }
+        if let speaker {
+          Picker("Style", selection: $style) {
+            ForEach(speaker.styles) { Text(verbatim: $0.name).tag($0.id) }
+          }
+        }
+      }
+    }
+    .task {
+      // VOICEVOX may be started while this is open.
+      while speakers.isEmpty, !Task.isCancelled {
+        speakers = (try? await VoicevoxClient().speakers()) ?? []
+        if speakers.isEmpty { try? await Task.sleep(for: .seconds(2)) }
+      }
+    }
   }
 }
 

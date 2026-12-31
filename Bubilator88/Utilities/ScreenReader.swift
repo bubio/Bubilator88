@@ -125,6 +125,8 @@ final class ScreenReader {
   /// In the order they receive a reading.
   enum Client: Int {
     case prompts
+    /// Ahead of the translation, whose handler waits for the translations.
+    case speech
     case translation
   }
 
@@ -134,6 +136,15 @@ final class ScreenReader {
   /// The last successful reading. Kept while no client is registered, so a
   /// returning one has something to start from.
   private(set) var latest: ScreenReading?
+
+  /// Called when OCR fails for a feature the user turned on, and again only
+  /// after it has worked or a feature was turned on in between.
+  ///
+  /// Vision can lose the use of its model for as long as the app runs
+  /// (e5rtError 13). Waiting, a new Vision session and deleting the model
+  /// cache do not help, and another compute device only sometimes.
+  var onFailure: () -> Void = {}
+  private var isFailureReported = false
 
   private var clients: [Client: (interval: Duration, handler: Handler)] = [:]
   private var schedule = OCRSchedule()
@@ -158,6 +169,8 @@ final class ScreenReader {
   /// The first reading can be of a frame older than this call, when its OCR was
   /// already running. Without a handler, look at `latest`.
   func start(_ client: Client, every interval: Duration = .zero, handler: @escaping Handler = { _ in }) {
+    // Say it again to someone who tries again.
+    if clients[client] == nil { isFailureReported = false }
     clients[client] = (interval, handler)
   }
 
@@ -197,7 +210,12 @@ final class ScreenReader {
     let lines = await Task.detached(priority: .userInitiated) { [recognize, cropCache] in
       await recognize(frame.pixels, cropCache)
     }.value
-    guard job == generation, let lines else { return false }
+    guard job == generation else { return false }
+    guard let lines else {
+      noteFailure()
+      return false
+    }
+    isFailureReported = false
     let reading = ScreenReading(sequence: frame.sequence, pixels: frame.pixels, text: frame.text, lines: lines)
     latest = reading
     for client in clients.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
@@ -206,6 +224,13 @@ final class ScreenReader {
       await clients[client]?.handler(reading)
     }
     return true
+  }
+
+  private func noteFailure() {
+    // The prompts are looked for without the user asking.
+    guard !isFailureReported, clients.keys.contains(where: { $0 != .prompts }) else { return }
+    isFailureReported = true
+    onFailure()
   }
 
   private nonisolated static func vision(_ pixels: [UInt8], cache: ScreenTextRecognizer.CropCache) async -> [ScreenTextLine]? {

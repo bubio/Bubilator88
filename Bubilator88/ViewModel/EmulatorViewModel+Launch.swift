@@ -223,7 +223,7 @@ extension EmulatorViewModel {
     cancelClickZonePlayer()
 
     promptedSetup = nil
-    translationManager.forgetScreen()
+    forgetScreen()
     if let system = req.system {
       _bootModeStorage = system
       Settings.shared.dipSw1 = system.dipSw1

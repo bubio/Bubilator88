@@ -970,6 +970,25 @@ final class EmulatorViewModel {
   /// Translation overlay manager
   let translationManager: TranslationManager
 
+  /// Reads new text on the screen aloud.
+  let speaker: ScreenSpeaker
+
+  func toggleSpeech(_ enabled: Bool) {
+    guard enabled else { return speaker.disable() }
+    Task {
+      guard let voices = try? await VoicevoxClient().speakers() else { return showSpeechFailure() }
+      guard voices.contains(where: { $0.styles.contains { $0.id == Settings.shared.speechStyle } }) else {
+        return showToast(String(localized: "The selected voice isn't in VOICEVOX", comment: "Toast"))
+      }
+      speaker.enable()
+      triggerImmediateOCR()
+    }
+  }
+
+  private func showSpeechFailure() {
+    showToast(String(localized: "Can't connect to VOICEVOX", comment: "Toast"))
+  }
+
   /// Toggle translation overlay on/off.
   func toggleTranslation(_ enabled: Bool) {
     if enabled {
@@ -987,6 +1006,17 @@ final class EmulatorViewModel {
 
   func captureOCRFrame() -> OCRFrame {
     emu.sync { s in s.render.captureOCRFrame(text: s.pc88.copyTextAsUnicode()) }
+  }
+
+  /// The screen now shows another moment of the machine, or another machine.
+  func forgetScreen() {
+    translationManager.forgetScreen()
+    speaker.forgetScreen()
+  }
+
+  /// A stopped machine sends no frames by itself.
+  func readStoppedScreen() {
+    if translationManager.isOverlayVisible || speaker.isEnabled { triggerImmediateOCR() }
   }
 
   /// Trigger OCR immediately with current pixel buffer.
@@ -1019,6 +1049,7 @@ final class EmulatorViewModel {
     let machine = PC88()
     screenReader = ScreenReader()
     translationManager = TranslationManager(reader: screenReader)
+    speaker = ScreenSpeaker(reader: screenReader)
     self.builtInFont = (0...255).flatMap { machine.glyph(for: UInt8($0)) }
     self.fontGlyphs = builtInFont
     // From here on the machine is reached only through `emu`; nothing keeps
@@ -1055,6 +1086,12 @@ final class EmulatorViewModel {
       // The volume is applied after the samples are taken, as floats.
       s.pc88.unclampedAudioEnabled = true
     }
+    screenReader.onFailure = { [weak self] in
+      self?.showToast(String(localized: "Can't read the text on the screen. Restart Bubilator88.", comment: "Toast"),
+                      duration: .seconds(5))
+    }
+    speaker.currentPixels = { [weak self] in self?.captureOCRFrame().pixels ?? [] }
+    speaker.onFailure = { [weak self] in self?.showSpeechFailure() }
     audio.recorder = audioRecorder
     audio.videoRecorder = videoRecorder
     audio.instantReplayRecorder = instantReplayRecorder
@@ -1128,6 +1165,8 @@ final class EmulatorViewModel {
     let mute = (runsHidden && !settings.backgroundAudio) || launchAudioHold
     audio.setMuted(mute)
     fddSound.muted = mute
+    speaker.isMuted = mute
+    speaker.isPaused = !windowVisible && !settings.runInBackground
 
     if runsHidden, backgroundActivity == nil {
       backgroundActivity = ProcessInfo.processInfo.beginActivity(
@@ -1298,9 +1337,7 @@ final class EmulatorViewModel {
     guard wantsToRun else { return }
     stop()
     showToast("Paused")
-    if translationManager.isOverlayVisible {
-      triggerImmediateOCR()
-    }
+    readStoppedScreen()
   }
 
   /// User-facing resume from a paused state. Guards against
@@ -1519,7 +1556,8 @@ final class EmulatorViewModel {
     activeMonitorType = monitorType
     if romLoaded { loadROMs() }
     // Without the full reset the overlay stays on, but the old scene is gone.
-    if resetTranslation { translationManager.hardReset() } else { translationManager.forgetScreen() }
+    if resetTranslation { translationManager.hardReset() }
+    forgetScreen()
     // `pc88.reset` cleared the matrix itself.
     heldKeys.removeAll()
     clearRewindBuffer()
@@ -1732,7 +1770,7 @@ final class EmulatorViewModel {
     // Reconstruct MountedDiskInfo from saved source URL or restored disk
     drive0Info = reconstructDiskInfo(drive: 0, disk: restored.disks[0], meta: meta, archiveOrder: archiveOrder)
     drive1Info = reconstructDiskInfo(drive: 1, disk: restored.disks[1], meta: meta, archiveOrder: archiveOrder)
-    translationManager.forgetScreen()
+    forgetScreen()
     drive0WriteProtected = restored.writeProtected[0]
     drive1WriteProtected = restored.writeProtected[1]
     // Cassette bytes round-trip inside the state file itself; only the UI's

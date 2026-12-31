@@ -67,6 +67,7 @@ extension EmulatorViewModel {
     }
 
     clearCDDisplay()
+    forgetScreen()
     identifyGame()
 
     isRecordingScript = true

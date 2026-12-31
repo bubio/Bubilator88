@@ -79,6 +79,14 @@ struct ViewCommands: Commands {
         }
         .keyboardShortcut("t", modifiers: .command)
 
+        // The setter first checks that VOICEVOX is there.
+        Toggle(isOn: Binding(
+          get: { viewModel.speaker.isEnabled },
+          set: { viewModel.toggleSpeech($0) }
+        )) {
+          Label("Read Screen Aloud", systemImage: "speaker.wave.2.bubble")
+        }
+
       }
       .disabled(!viewModel.allows(.display))
 
