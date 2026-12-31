@@ -1046,6 +1046,16 @@
         }
       }
     },
+    "Before you publish the speech, check the character's terms of use." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声を公開するときは、各キャラクターの利用規約を確認してください。"
+          }
+        }
+      }
+    },
     "Behavior" : {
       "localizations" : {
         "ja" : {

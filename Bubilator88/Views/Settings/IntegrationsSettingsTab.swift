@@ -45,6 +45,8 @@ struct IntegrationsSettingsTab: View {
               .foregroundStyle(.secondary)
           }
         }
+        Text("Before you publish the speech, check the character's terms of use.")
+          .settingsDescriptionStyle()
       }
       .onChange(of: settings.speechStyle) { viewModel.speaker.readAgain() }
 
