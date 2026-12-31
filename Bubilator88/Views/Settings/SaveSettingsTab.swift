@@ -16,6 +16,7 @@ struct SaveSettingsTab: View {
         }
         .pickerStyle(.menu)
 
+        Toggle("Include the entire window", isOn: $settings.screenshotIncludesWindow)
         Toggle("Ask save location every time", isOn: $settings.screenshotAskEveryTime)
         SaveDirectoryPicker(
           directory: settings.screenshotDirectory ?? "~/Pictures",

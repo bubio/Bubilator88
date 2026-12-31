@@ -485,6 +485,33 @@ extension EmulatorViewModel {
   /// `Settings.screenshotAutoSave`.
   func saveScreenshot() {
     let format = Settings.shared.screenshotFormat
+    guard Settings.shared.screenshotIncludesWindow, let window = metalView?.window else {
+      saveScreenshot(format: format) { self.renderScreenshotData(format: format) }
+      return
+    }
+    // Taken before the save panel opens, which would dim the title bar.
+    Task {
+      await hideToastForCapture()
+      let image = await WindowCapture.image(of: window)
+      saveScreenshot(format: format) {
+        image.flatMap { WindowCapture.prepare($0, format: format) }
+          .flatMap { Self.imageData(from: $0, format: format) }
+      }
+    }
+  }
+
+  /// Take down a toast, such as the previous "Screenshot saved", so that a
+  /// picture of the window does not show it.
+  private func hideToastForCapture() async {
+    guard currentToast != nil else { return }
+    var transaction = Transaction()
+    transaction.disablesAnimations = true
+    withTransaction(transaction) { currentToast = nil }
+    // Long enough for the window server to have the frame without it.
+    try? await Task.sleep(for: .milliseconds(100))
+  }
+
+  private func saveScreenshot(format: String, data render: () -> Data?) {
     let ext = format == "jpeg" ? "jpg" : format
 
     let formatter = DateFormatter.stable(pattern: "yyyyMMdd-HHmmss")
@@ -511,7 +538,7 @@ extension EmulatorViewModel {
       url = chosen
     }
 
-    guard let data = renderScreenshotData(format: format) else {
+    guard let data = render() else {
       showAlert(
         title: String(localized: "Screenshot Error", comment: ""),
         message: String(localized: "Screenshot failed", comment: "")

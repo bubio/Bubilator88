@@ -3517,6 +3517,16 @@
         }
       }
     },
+    "Include the entire window" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウィンドウ全体を含める"
+          }
+        }
+      }
+    },
     "Increase Volume" : {
       "localizations" : {
         "ja" : {

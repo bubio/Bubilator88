@@ -80,6 +80,7 @@ final class Settings {
     static let screenshotFormat          = "screenshotFormat"
     static let screenshotAutoSave        = "screenshotAutoSave"
     static let screenshotDirectory       = "screenshotDirectory"
+    static let screenshotIncludesWindow  = "screenshotIncludesWindow"
 
     // Audio / video / script recording
     static let recordingFormat           = "recordingFormat"
@@ -385,6 +386,12 @@ final class Settings {
   var screenshotAskEveryTime: Bool {
     get { !screenshotAutoSave }
     set { screenshotAutoSave = !newValue }
+  }
+
+  /// Save the whole emulator window, title bar included, rather than the
+  /// screen alone. Applies to Save Screenshot, not to Copy Screen.
+  var screenshotIncludesWindow: Bool = false {
+    didSet { UserDefaults.standard.set(screenshotIncludesWindow, forKey: Keys.screenshotIncludesWindow) }
   }
 
   /// Directory for auto-saved screenshots (absolute path). Nil means
@@ -964,6 +971,9 @@ final class Settings {
       screenshotAutoSave = v
     }
     screenshotDirectory = UserDefaults.standard.string(forKey: Keys.screenshotDirectory)
+    if let v = UserDefaults.standard.object(forKey: Keys.screenshotIncludesWindow) as? Bool {
+      screenshotIncludesWindow = v
+    }
     if let v = UserDefaults.standard.string(forKey: Keys.recordingFormat),
        ["wav", "alac", "aac", "vgm", "vgz"].contains(v) {
       recordingFormat = v
