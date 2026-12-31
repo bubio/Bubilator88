@@ -29,7 +29,13 @@ nonisolated struct SpeechTracker {
   /// time in many games.
   static let settleTime: Duration = .milliseconds(500)
 
+  /// How long text can be gone and still count as the same when it returns.
+  /// Prompts such as "press the space key" often blink as a whole.
+  static let blinkTime: Duration = .seconds(2)
+
   private var lines: [Line] = []
+  /// Lines that were read aloud and are gone, with nothing in their place.
+  private var gone: [(line: Line, since: ContinuousClock.Instant)] = []
   private var last: ScreenReading?
   private var nextID = 0
   /// Whether text has moved up since the last line was taken.
@@ -46,6 +52,7 @@ nonisolated struct SpeechTracker {
     let before = lines
     var known = lines
     lines = []
+    gone.removeAll { $0.since + Self.blinkTime < now }
     var moved: Set<Int> = []
     for found in reading.lines where Self.isReadable(found.text) {
       let rect = found.rect.applying(CGAffineTransform(scaleX: 640, y: 400))
@@ -73,6 +80,13 @@ nonisolated struct SpeechTracker {
         line.rect = rect
         line.lastRead = now
         if !line.isDone { line.text = found.text }
+        lines.append(line)
+      } else if let blinking = gone.firstIndex(where: {
+        Self.coincide($0.line.rect, rect) && Self.key($0.line.text) == Self.key(found.text)
+      }) {
+        var line = gone.remove(at: blinking).line
+        line.rect = rect
+        line.lastRead = now
         lines.append(line)
       } else if let (index, heard, rest) = continued(known, found.text, rect, in: reading) {
         // The game paused in the middle of the line.
@@ -105,9 +119,14 @@ nonisolated struct SpeechTracker {
     // OCR can miss a line that is still there. One that has grown is not
     // missing: its beginning is unchanged, but a line found now covers it.
     let new = lines.filter { !$0.isDone }
-    lines += known.filter { line in
-      Self.isUnchanged(line.rect, from: last, to: reading) && !new.contains { Self.covers($0.rect, line.rect) }
+    for line in known where !new.contains(where: { Self.covers($0.rect, line.rect) }) {
+      if Self.isUnchanged(line.rect, from: last, to: reading) {
+        lines.append(line)
+      } else if line.isDone {
+        gone.append((line, now))
+      }
     }
+    gone.removeAll { old in lines.contains { Self.covers($0.rect, old.line.rect) } }
     // Lines that scrolled into view settle some readings later.
     isScrolling = !moved.isEmpty || isScrolling && before.contains { !$0.isDone }
       && lines.contains { line in before.contains { $0.id == line.id } }
@@ -368,6 +387,10 @@ nonisolated enum SpeechText {
     character.unicodeScalars.contains { $0.properties.generalCategory == .otherSymbol }
   }
 
+  /// From this length on, a sentence is also cut at a comma or a space. The
+  /// engine takes seconds for a long text, and some games use no periods.
+  private static let longSentence = 50
+
   /// The sentences to speak, one by one, so that the first starts early.
   static func sentences(_ text: String) -> [String] {
     var result: [String] = []
@@ -377,6 +400,9 @@ nonisolated enum SpeechText {
       sentence.append(character)
       let next = i + 1 < characters.count ? characters[i + 1] : nil
       if "。!?".contains(character), next.map({ !"。!?」』)".contains($0) }) ?? true {
+        result.append(sentence)
+        sentence = ""
+      } else if sentence.count >= longSentence, "、, ".contains(character) {
         result.append(sentence)
         sentence = ""
       }

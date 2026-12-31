@@ -240,7 +240,19 @@ struct SpeechTrackerTests {
   @Test mutating func messageShownAgainIsReadAgain() {
     #expect(show(Screen((0, 300, "なにもない。")), at: 0).count == 1)
     #expect(show(Screen(), at: 1000).isEmpty)
-    #expect(show(Screen((0, 300, "なにもない。")), at: 2000).count == 1)
+    #expect(show(Screen((0, 300, "なにもない。")), at: 3500).count == 1)
+    // Another message in between, so it did not just blink.
+    #expect(show(Screen((0, 300, "ドアがある。")), at: 4500).count == 1)
+    #expect(show(Screen((0, 300, "なにもない。")), at: 5500).count == 1)
+  }
+
+  @Test mutating func blinkingTextIsReadOnce() {
+    let prompt = Screen((200, 300, "スペースキーを押してください"))
+    #expect(show(prompt, at: 0).count == 1)
+    for i in 0..<10 {
+      #expect(show(Screen(), at: 1000 + i * 2000).isEmpty)
+      #expect(show(prompt, at: 2000 + i * 2000).isEmpty)
+    }
   }
 
   @Test mutating func joinsWrappedLinesAndSkipsMenus() {
@@ -262,6 +274,11 @@ struct SpeechTrackerTests {
     #expect(SpeechText.sentences("ﾜﾀｼﾊ ﾀﾞﾚ？") == ["わたしは だれ?"])
     #expect(SpeechText.sentences("ドアを開ける") == ["ドアを開ける"])
     #expect(SpeechText.sentences("・・・").isEmpty)
+    let row = "ワタシハ　フルイ　シロノ　チカデ　メヲ　サマシタ　"
+    let parts = SpeechText.sentences(String(repeating: row, count: 8))
+    #expect(parts.count == 4)
+    #expect(parts.allSatisfy { $0.count < 60 })
+    #expect(parts.joined().count == row.count * 8)
   }
 }
 
