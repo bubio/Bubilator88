@@ -409,6 +409,35 @@ struct ScreenSpeakerTests {
     speaker.disable()
   }
 
+  @Test func readsTheSameScreenAgainWithAnotherVoice() async throws {
+    let screen = Screen((0, 300, "ドアを開けた。だれもいない。"))
+    let line = screen.reading().lines
+    let reader = ScreenReader { _, _ in line }
+    let speaker = ScreenSpeaker(reader: reader, synthesize: { [voice] text, _ in try await voice.synthesize(text) },
+                                play: { [voice] data, _ in
+                                  voice.said.append(String(decoding: data, as: UTF8.self))
+                                  while voice.holds { try await Task.sleep(for: .milliseconds(5)) }
+                                  try Task.checkCancellation()
+                                  voice.finished.append(String(decoding: data, as: UTF8.self))
+                                })
+    speaker.currentPixels = { screen.pixels }
+    speaker.readAgain()
+    #expect(!speaker.isEnabled)
+    voice.holds = true
+    speaker.enable()
+    reader.sample(OCRFrame(sequence: 1, pixels: screen.pixels), immediate: true)
+    try await waitUntil { voice.said.count == 1 }
+
+    // No new reading comes from a paused machine.
+    speaker.readAgain()
+    try await waitUntil { voice.said.count == 2 }
+    voice.holds = false
+    try await waitUntil { voice.finished.count == 2 }
+    #expect(voice.said == ["ドアを開けた。", "ドアを開けた。", "だれもいない。"])
+    #expect(voice.finished == ["ドアを開けた。", "だれもいない。"])
+    speaker.disable()
+  }
+
   @Test func disablingStopsSpeech() async throws {
     voice.holds = true
     speaker.enable()

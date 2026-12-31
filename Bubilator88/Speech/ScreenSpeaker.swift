@@ -52,9 +52,16 @@ final class ScreenSpeaker {
   func enable() {
     guard !isEnabled else { return }
     isEnabled = true
+    readAgain()
+    reader.start(.speech) { [weak self] in self?.observe($0) }
+  }
+
+  /// Reads the text on the screen from its beginning, as after a change of voice.
+  func readAgain() {
+    guard isEnabled else { return }
+    clear()
     // `latest` is the only reading there will be while the screen stays as is.
     if let latest = reader.latest?.updated(to: OCRFrame(sequence: 0, pixels: currentPixels())) { observe(latest) }
-    reader.start(.speech) { [weak self] in self?.observe($0) }
   }
 
   func disable() {

@@ -29,6 +29,7 @@ struct IntegrationsSettingsTab: View {
       Section("Read Screen Aloud (VOICEVOX)") {
         SpeechVoicePicker(style: $settings.speechStyle)
       }
+      .onChange(of: settings.speechStyle) { viewModel.speaker.readAgain() }
 
       Section("AI Tool Control (MCP)") {
         Toggle(isOn: $viewModel.automationEnabled) {
