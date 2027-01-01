@@ -543,14 +543,14 @@ struct ContentView: View {
       Spacer()
 
       // Mouse capture indicator (shown only while the host cursor is
-      // captured for bus-mouse input). Control+Esc, or a tap of Command,
-      // releases it.
+      // captured for bus-mouse input). Control+Esc, or a tap of
+      // Control+Shift or Command, releases it.
       if viewModel.mouseCapturing {
         Image(systemName: "computermouse.fill")
           .symbolRenderingMode(.hierarchical)
           .foregroundStyle(Color.accentColor)
           .imageScale(.large)
-          .help(String(localized: "Mouse captured — press Control+Esc or tap Command to release",
+          .help(String(localized: "Mouse captured — press Control+Esc, or tap Control+Shift or Command, to release",
                        comment: "Status bar mouse capture indicator tooltip"))
           .accessibilityLabel(Text(String(localized: "Mouse captured",
                                           comment: "Status bar mouse capture indicator accessibility label")))

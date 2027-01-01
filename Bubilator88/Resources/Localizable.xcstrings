@@ -4280,13 +4280,13 @@
         }
       }
     },
-    "Mouse captured — press Control+Esc or tap Command to release" : {
+    "Mouse captured — press Control+Esc, or tap Control+Shift or Command, to release" : {
       "comment" : "Status bar mouse capture indicator tooltip",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "マウス捕捉中 — Control+Esc か ⌘ 単押しで解除"
+            "value" : "マウス捕捉中 — Control+Esc、Control+Shift、⌘ 単押しで解除"
           }
         }
       }
