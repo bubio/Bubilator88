@@ -28,20 +28,22 @@ extension EmulatorViewModel {
   // MARK: - Playback
 
   /// Play the zone's key sequence. A click while a sequence is still playing
-  /// is ignored, so rapid clicks cannot interleave two sequences.
+  /// is ignored, so rapid clicks cannot interleave two sequences. So is one
+  /// while the machine is paused: its keys would be pressed on resume.
   func playClickZone(_ zone: ClickZone) {
-    guard !isEditingClickZones else { return }
+    guard isLoopActive, !isEditingClickZones else { return }
     // Whatever plays a zone, the controller continues from it.
     if clickZonePlayer.start(zone.steps) { focusedClickZoneID = zone.id }
   }
 
   /// Play the keys the active layout binds to a mouse input. Returns whether
   /// the input is bound, so the caller consumes the event; a bound input
-  /// pressed while a sequence is still playing is consumed and dropped.
+  /// pressed while a sequence is still playing, or while the machine is
+  /// paused, is consumed and dropped.
   func playClickZoneMouseButton(_ button: ClickZoneMouseButton) -> Bool {
     guard clickZonesAvailable, !isEditingClickZones,
           let steps = activeClickZoneLayout?.steps(for: button), !steps.isEmpty else { return false }
-    clickZonePlayer.start(steps)
+    if isLoopActive { clickZonePlayer.start(steps) }
     return true
   }
 

@@ -80,6 +80,28 @@ struct ClickZonePlayerTests {
 }
 
 @MainActor
+struct ClickZonePausedTests {
+
+  @Test("一時停止中に押したゾーンのキーは、再開後に入力されない")
+  func pausedZonePressesNothing() {
+    let viewModel = EmulatorViewModel()
+    let zone = ClickZone(rect: ClickZoneRect(x: 0, y: 0, width: 10, height: 10),
+                         steps: [ClickZoneStep(keys: ["return"])])
+    viewModel.start()
+    viewModel.stop()
+
+    viewModel.playClickZone(zone)
+    #expect(viewModel.clickZonePlayer.isIdle)
+    #expect(viewModel.focusedClickZoneID == nil)
+
+    viewModel.start()
+    viewModel.playClickZone(zone)
+    #expect(viewModel.focusedClickZoneID == zone.id)
+    viewModel.stop()
+  }
+}
+
+@MainActor
 struct ClickZoneKeyRecorderTests {
 
   @Test("同時押しを 1 ステップにまとめ、全キーを離した時点で確定")
