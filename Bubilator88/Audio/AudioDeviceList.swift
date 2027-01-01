@@ -45,7 +45,7 @@ enum AudioDeviceList {
   }
 
   /// Resolves a UID to an AudioDeviceID, or nil if no such device exists.
-  static func deviceID(forUID uid: String) -> AudioDeviceID? {
+  nonisolated static func deviceID(forUID uid: String) -> AudioDeviceID? {
     guard !uid.isEmpty else { return nil }
     var addr = AudioObjectPropertyAddress(
       mSelector: kAudioHardwarePropertyTranslateUIDToDevice,

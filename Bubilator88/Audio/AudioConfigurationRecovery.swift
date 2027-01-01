@@ -14,7 +14,7 @@ final class AudioConfigurationRecovery {
   }
 
   /// Observe only the current engine; the caller supplies its playback restart operation.
-  func observe(_ object: AnyObject, restart: @escaping @MainActor () throws -> Void) {
+  func observe(_ object: AnyObject, restart: @escaping @MainActor () async throws -> Void) {
     stop()
     let generation = generation
     observer = NotificationCenter.default.addObserver(
@@ -29,7 +29,7 @@ final class AudioConfigurationRecovery {
           for attempt in 0..<5 {
             guard let self, self.generation == generation, !Task.isCancelled else { return }
             do {
-              try restart()
+              try await restart()
               return
             } catch {
               if attempt == 4 {

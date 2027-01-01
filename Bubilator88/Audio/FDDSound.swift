@@ -12,18 +12,35 @@ import Synchronization
 /// more for the data recorder.
 /// Drive identification is baked into stereo buffers (drive 0 = left-leaning,
 /// drive 1 = right-leaning).
+///
+/// The engine is only used on `queue`. Starting a player waits for the output
+/// device to run, which can take seconds, and that must hold up neither the
+/// main nor the emulation thread.
 final class FDDSound {
 
   private let logger = Logger(label: "App.FDDSound")
 
-  private var engine: AVAudioEngine?
-  private let configurationRecovery = AudioConfigurationRecovery()
-  /// Per-drive player nodes (drive 0, drive 1)
+  nonisolated private let queue: DispatchQueue
+
+  // MARK: Engine state (queue only)
+
+  nonisolated(unsafe) private var engine: AVAudioEngine?
+  /// Per-drive player nodes (drive 0, drive 1), then the data recorder's.
   nonisolated(unsafe) private var playerNodes: [AVAudioPlayerNode] = []
 
-  /// Pre-generated stereo PCM buffers per drive [drive][soundType]
-  private var seekStepBuffers: [AVAudioPCMBuffer] = []
-  private var readAccessBuffers: [AVAudioPCMBuffer] = []
+  // MARK: -
+
+  private let configurationRecovery = AudioConfigurationRecovery()
+  /// Whether sounds are wanted. The engine follows when `queue` gets to it.
+  private var isStarted = false
+  /// Goes up with every start and stop, so that a start that was overtaken
+  /// while it waited its turn is skipped.
+  nonisolated private let requestNumber = Atomic<Int>(0)
+
+  /// Pre-generated stereo PCM buffers per drive [drive][soundType]. Like the
+  /// tape buffers, not changed after `init`.
+  nonisolated(unsafe) private var seekStepBuffers: [AVAudioPCMBuffer] = []
+  nonisolated(unsafe) private var readAccessBuffers: [AVAudioPCMBuffer] = []
   /// Cassette deck: one second of seamless motor hum, and the relay click
   /// that marks the motor starting and stopping.
   nonisolated(unsafe) private var tapeMotorLoopBuffer: AVAudioPCMBuffer?
@@ -32,8 +49,8 @@ final class FDDSound {
   nonisolated private static let tapeNodeIndex = 2
 
   private let sampleRate: Double = 44100
-  /// Accessed from both the main and the emulation thread. `Atomic` makes that
-  /// defined rather than relying on Bool writes happening to be indivisible.
+  /// Whether the engine is ready to play. Written on `queue` and by `stop()`,
+  /// read from the emulation thread.
   private let enabledFlag = Atomic<Bool>(false)
 
   nonisolated private(set) var isEnabled: Bool {
@@ -60,14 +77,16 @@ final class FDDSound {
   /// Silences every FDD and tape sound without touching `volume`. Carried
   /// over to the engine that the next `start` builds.
   var muted = false {
-    didSet { engine?.mainMixerNode.outputVolume = muted ? 0 : 1 }
+    didSet {
+      queue.async { [self, muted] in engine?.mainMixerNode.outputVolume = muted ? 0 : 1 }
+    }
   }
 
   /// Volume for FDD sounds (0.0 - 1.0)
   var volume: Float = 0.2 {
     didSet {
-      for node in playerNodes {
-        node.volume = volume
+      queue.async { [self, volume] in
+        for node in playerNodes { node.volume = volume }
       }
     }
   }
@@ -81,7 +100,8 @@ final class FDDSound {
   private var defaultOutputListener: AudioObjectPropertyListenerBlock?
   private var reclaimWorkItem: DispatchWorkItem?
 
-  init() {
+  init(queue: DispatchQueue = DispatchQueue(label: "com.bubilator88.fddsound", qos: .userInitiated)) {
+    self.queue = queue
     let fmt = AVAudioFormat(
       commonFormat: .pcmFormatFloat32,
       sampleRate: sampleRate,
@@ -219,12 +239,29 @@ final class FDDSound {
 
   // MARK: - Start / Stop
 
+  /// Returns at once; `isEnabled` becomes true when the engine is ready.
   func start(outputDeviceUID: String = "") {
-    guard !isEnabled, let format = stereoFormat else { return }
-
-    let engine = AVAudioEngine()
+    guard !isStarted, let format = stereoFormat else { return }
+    isStarted = true
     currentOutputDeviceUID = outputDeviceUID
 
+    let request = requestNumber.add(1, ordering: .relaxed).newValue
+    let engine = AVAudioEngine()
+    queue.async { [self, volume, muted] in
+      guard requestNumber.load(ordering: .relaxed) == request else { return }
+      startEngine(engine, outputDeviceUID: outputDeviceUID, format: format,
+                  volume: volume, muted: muted)
+    }
+    startDefaultOutputObservation()
+    configurationRecovery.observe(engine) { [weak self, weak engine] in
+      guard let self, let engine else { return }
+      try await self.recover(engine)
+    }
+  }
+
+  /// On `queue`.
+  nonisolated private func startEngine(_ engine: AVAudioEngine, outputDeviceUID: String,
+                                       format: AVAudioFormat, volume: Float, muted: Bool) {
     // Important: connecting to mainMixerNode makes the outputNode's audio unit
     // negotiate with the default device internally, which pins the format. Fix
     // the device first, then attach the mixer.
@@ -245,24 +282,33 @@ final class FDDSound {
       engine.mainMixerNode.outputVolume = muted ? 0 : 1
       self.engine = engine
       self.playerNodes = nodes
+      tapeMotorSounding.store(false, ordering: .relaxed)
       isEnabled = true
-      startDefaultOutputObservation()
-      configurationRecovery.observe(engine) { [weak self, weak engine] in
-        guard let self, let engine, self.isEnabled, self.engine === engine else { return }
-        if !engine.isRunning { try engine.start() }
-        do {
-          for node in self.playerNodes where !node.isPlaying { try node.startPlaying() }
-        } catch {
-          // Not rethrown: the caller would try again, and each failure blocks
-          // the main thread for seconds.
-          self.logger.warning("drive sounds stopped: \(error.localizedDescription)")
-          self.stop()
-        }
-      }
     } catch {
       // The emulator runs without drive sounds until the next start.
       logger.warning("drive sounds unavailable: \(error.localizedDescription)")
       engine.stop()
+    }
+  }
+
+  /// Get `engine` going again after its output device changed. Throws if it
+  /// does not start yet.
+  private func recover(_ engine: AVAudioEngine) async throws {
+    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+      queue.async { [self] in
+        done.resume(with: Result {
+          guard self.engine === engine else { return }
+          if !engine.isRunning { try engine.start() }
+          do {
+            for node in playerNodes where !node.isPlaying { try node.startPlaying() }
+          } catch {
+            // Not rethrown: the caller would try again, and each failure takes
+            // seconds.
+            logger.warning("drive sounds stopped: \(error.localizedDescription)")
+            stopEngine()
+          }
+        })
+      }
     }
   }
 
@@ -272,7 +318,7 @@ final class FDDSound {
   /// engine is stopped and rebuilt instead.
   func applyOutputDeviceUID(_ uid: String) {
     currentOutputDeviceUID = uid
-    guard isEnabled else { return }
+    guard isStarted else { return }
     stop()
     start(outputDeviceUID: uid)
   }
@@ -315,9 +361,9 @@ final class FDDSound {
 
   private func scheduleReclaimOutputDevice() {
     reclaimWorkItem?.cancel()
-    guard isEnabled, !currentOutputDeviceUID.isEmpty else { return }
+    guard isStarted, !currentOutputDeviceUID.isEmpty else { return }
     let item = DispatchWorkItem { [weak self] in
-      guard let self, self.isEnabled, !self.currentOutputDeviceUID.isEmpty else { return }
+      guard let self, self.isStarted, !self.currentOutputDeviceUID.isEmpty else { return }
       self.logger.info("default output changed: rebuilding on \(self.currentOutputDeviceUID)")
       self.applyOutputDeviceUID(self.currentOutputDeviceUID)
     }
@@ -327,7 +373,7 @@ final class FDDSound {
 
   /// Assigns a CoreAudio device to an engine's outputNode. Call before starting
   /// the engine.
-  private func setOutputDevice(uid: String, on engine: AVAudioEngine) {
+  nonisolated private func setOutputDevice(uid: String, on engine: AVAudioEngine) {
     guard let au = engine.outputNode.audioUnit else { return }
 
     let targetID: AudioDeviceID
@@ -354,61 +400,82 @@ final class FDDSound {
                              &id, UInt32(MemoryLayout<AudioDeviceID>.size))
   }
 
+  /// Returns at once; no sound is played from here on.
   func stop() {
+    guard isStarted else { return }
+    isStarted = false
+    requestNumber.add(1, ordering: .relaxed)
+    isEnabled = false
     stopDefaultOutputObservation()
     configurationRecovery.stop()
+    queue.async { [self] in stopEngine() }
+  }
+
+  /// On `queue`.
+  nonisolated private func stopEngine() {
+    isEnabled = false
     for node in playerNodes { node.stop() }
     engine?.stop()
     playerNodes = []
     engine = nil
-    isEnabled = false
-    tapeMotorSounding = false
   }
 
   // MARK: - Playback Triggers
 
   /// Minimum interval between read access sounds per drive (seconds).
-  private let readAccessMinInterval: TimeInterval = 0.03
+  nonisolated private let readAccessMinInterval: TimeInterval = 0.03
   /// Emulation-thread confined: only `playReadAccess(drive:)` touches it, and
   /// that is called from the emulation thread alone. `nonisolated(unsafe)`
   /// opts out of default main-actor isolation, nothing more.
   nonisolated(unsafe) private var lastReadAccessTime: [TimeInterval] = [0, 0]
 
   /// Play seek step sound (called from emulation thread on each track step).
-  func playSeekStep(drive: Int) {
-    guard isEnabled, drive < playerNodes.count else { return }
-    playerNodes[drive].scheduleBuffer(seekStepBuffers[drive], completionHandler: nil)
+  nonisolated func playSeekStep(drive: Int) {
+    play(seekStepBuffers, drive: drive)
   }
 
   /// Play read/write access sound (called from emulation thread on disk read/write).
-  func playReadAccess(drive: Int) {
-    guard isEnabled, drive < playerNodes.count else { return }
+  nonisolated func playReadAccess(drive: Int) {
+    guard isEnabled, drive < lastReadAccessTime.count else { return }
     let now = CACurrentMediaTime()
     guard now - lastReadAccessTime[drive] >= readAccessMinInterval else { return }
     lastReadAccessTime[drive] = now
-    playerNodes[drive].scheduleBuffer(readAccessBuffers[drive], completionHandler: nil)
+    play(readAccessBuffers, drive: drive)
   }
 
-  /// Whether the motor loop is currently scheduled. Emulation-thread
-  /// confined like `lastReadAccessTime`; `stop()` resets it so a restarted
-  /// engine picks the loop up again.
-  nonisolated(unsafe) private var tapeMotorSounding = false
+  nonisolated private func play(_ buffers: [AVAudioPCMBuffer], drive: Int) {
+    guard isEnabled, drive < buffers.count else { return }
+    nonisolated(unsafe) let buffer = buffers[drive]
+    let asked = CACurrentMediaTime()
+    queue.async { [self] in
+      // Sounds that had to wait for the output device are dropped, not played
+      // in a burst.
+      guard drive < playerNodes.count, CACurrentMediaTime() - asked < 0.1 else { return }
+      playerNodes[drive].scheduleBuffer(buffer, completionHandler: nil)
+    }
+  }
+
+  /// Whether the motor loop has been asked for. Set on the emulation thread;
+  /// a new engine resets it and so picks the loop up again.
+  nonisolated private let tapeMotorSounding = Atomic<Bool>(false)
 
   /// Follow the cassette motor (called from the emulation thread once per
   /// step). A relay click and the looping hum start with the motor; a click
   /// ends it.
   nonisolated func updateTapeMotor(running: Bool) {
-    guard isEnabled, Self.tapeNodeIndex < playerNodes.count,
-          let click = tapeClickBuffer, let loop = tapeMotorLoopBuffer else { return }
-    guard running != tapeMotorSounding else { return }
-    tapeMotorSounding = running
-    let node = playerNodes[Self.tapeNodeIndex]
-    // Stopping the node drops whatever is still queued, loop included.
-    node.stop()
-    guard (try? node.startPlaying()) != nil else { return }
-    node.scheduleBuffer(click, completionHandler: nil)
-    if running {
-      node.scheduleBuffer(loop, at: nil, options: .loops, completionHandler: nil)
+    guard isEnabled, running != tapeMotorSounding.load(ordering: .relaxed) else { return }
+    tapeMotorSounding.store(running, ordering: .relaxed)
+    queue.async { [self] in
+      guard Self.tapeNodeIndex < playerNodes.count,
+            let click = tapeClickBuffer, let loop = tapeMotorLoopBuffer else { return }
+      let node = playerNodes[Self.tapeNodeIndex]
+      // Stopping the node drops whatever is still queued, loop included.
+      node.stop()
+      guard (try? node.startPlaying()) != nil else { return }
+      node.scheduleBuffer(click, completionHandler: nil)
+      if running {
+        node.scheduleBuffer(loop, at: nil, options: .loops, completionHandler: nil)
+      }
     }
   }
 }
