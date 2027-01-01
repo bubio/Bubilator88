@@ -34,7 +34,8 @@ struct WindowCaptureTests {
     #expect(scale >= 1)
     #expect(abs(Double(image.height) - window.frame.height * scale) <= 1)
     let center = try pixel(image, x: image.width / 2, y: image.height * 2 / 3)
-    #expect(center[0] > 240 && center[1] < 15 && center[2] < 15)
+    #expect(center == [255, 0, 0, 255])
+    #expect(try pixel(image, x: 0, y: 0)[3] == 0)
   }
 
   @Test("JPEG gets white where the window is transparent")
@@ -50,5 +51,25 @@ struct WindowCaptureTests {
     #expect(try pixel(jpeg, x: 0, y: 0) == [255, 255, 255, 255])
     let png = try #require(WindowCapture.prepare(clear, format: "png"))
     #expect(try pixel(png, x: 0, y: 0)[3] == 0)
+  }
+
+  @Test("A minimized window can be captured too")
+  func capturesMinimizedWindow() async throws {
+    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+                          styleMask: [.titled, .miniaturizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    window.orderFrontRegardless()
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(300))
+    window.miniaturize(nil)
+    for _ in 0..<50 where !window.isMiniaturized { try await Task.sleep(for: .milliseconds(50)) }
+    try #require(window.isMiniaturized)
+
+    let image = try #require(await WindowCapture.image(of: window))
+    let scale = window.backingScaleFactor
+    #expect(image.width == Int(window.frame.width * scale))
+    #expect(image.height == Int(window.frame.height * scale))
+    #expect(try pixel(image, x: image.width / 2, y: image.height / 2) == [255, 0, 0, 255])
   }
 }

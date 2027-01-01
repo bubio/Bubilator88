@@ -1,6 +1,7 @@
 import AppKit
 import Logging
 import ScreenCaptureKit
+import VideoToolbox
 
 private let captureLog = Logger(label: "App.WindowCapture")
 
@@ -43,6 +44,9 @@ enum WindowCapture {
 
   /// The window as it is on screen, at its own resolution and without its
   /// shadow. The area outside the rounded corners is transparent.
+  ///
+  /// Uses `captureSampleBuffer` because `captureImage` fails for a window that
+  /// is minimized or hidden with its app.
   static func image(of window: NSWindow) async -> CGImage? {
     do {
       guard let filter = try await filter(for: window) else { return nil }
@@ -54,10 +58,15 @@ enum WindowCapture {
       configuration.height = Int((area.height * scale).rounded())
       configuration.showsCursor = false
       configuration.ignoreShadowsSingleWindow = true
+      configuration.pixelFormat = kCVPixelFormatType_32BGRA
       configuration.colorSpaceName = CGColorSpace.sRGB
-      let image = try await SCScreenshotManager.captureImage(
+      let sample = try await SCScreenshotManager.captureSampleBuffer(
         contentFilter: filter, configuration: configuration
       )
+      guard let buffer = sample.imageBuffer else { return nil }
+      var picture: CGImage?
+      VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &picture)
+      guard let image = picture else { return nil }
       return image.cropping(to: position(of: frame, in: area, pixelsPerPoint: scale,
                                          width: image.width, height: image.height))
     } catch {
