@@ -90,6 +90,7 @@ final class Settings {
     static let videoRecordingFormat      = "videoRecordingFormat"
     static let videoRecordingAutoSave    = "videoRecordingAutoSave"
     static let videoRecordingDirectory   = "videoRecordingDirectory"
+    static let videoRecordingIncludesWindow = "videoRecordingIncludesWindow"
     static let instantReplayEnabled = "instantReplayEnabled"
     static let instantReplayDurationSeconds  = "instantReplayDurationSeconds"
     static let scriptRecordingAutoSave   = "scriptRecordingAutoSave"
@@ -476,6 +477,12 @@ final class Settings {
   /// Length of a saved replay, one of `InstantReplayRecorder.durationChoices`.
   var instantReplayDurationSeconds: Int = 60 {
     didSet { UserDefaults.standard.set(instantReplayDurationSeconds, forKey: Keys.instantReplayDurationSeconds) }
+  }
+
+  /// Record the whole emulator window rather than the screen alone. Read when
+  /// a video recording starts; Instant Replay always records the screen alone.
+  var videoRecordingIncludesWindow: Bool = false {
+    didSet { UserDefaults.standard.set(videoRecordingIncludesWindow, forKey: Keys.videoRecordingIncludesWindow) }
   }
 
   /// Directory for auto-saved video recordings (absolute path). Nil means
@@ -994,6 +1001,9 @@ final class Settings {
       videoRecordingAutoSave = v
     }
     videoRecordingDirectory = UserDefaults.standard.string(forKey: Keys.videoRecordingDirectory)
+    if let v = UserDefaults.standard.object(forKey: Keys.videoRecordingIncludesWindow) as? Bool {
+      videoRecordingIncludesWindow = v
+    }
     if let v = UserDefaults.standard.object(forKey: Keys.instantReplayEnabled) as? Bool {
       instantReplayEnabled = v
     }

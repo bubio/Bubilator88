@@ -77,13 +77,17 @@ struct SaveSettingsTab: View {
         }
         .pickerStyle(.menu)
 
+        Toggle("Include the entire window", isOn: $settings.videoRecordingIncludesWindow)
         Toggle("Ask save location every time", isOn: $settings.videoRecordingAskEveryTime)
         SaveDirectoryPicker(
           directory: settings.videoRecordingDirectory ?? "~/Movies",
           setDirectory: { settings.videoRecordingDirectory = $0 }
         )
 
-        if settings.videoRecordingFormat == "proRes4444" {
+        if settings.videoRecordingIncludesWindow {
+          Text("Files grow with the size of the window, and H.264 files are much smaller.")
+            .settingsDescriptionStyle()
+        } else if settings.videoRecordingFormat == "proRes4444" {
           Text("Faithful color reproduction; even single-pixel lines keep their color. Very large files (~600 MB per minute).")
             .settingsDescriptionStyle()
         } else {

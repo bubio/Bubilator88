@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import Foundation
+import Logging
 import Synchronization
 
 // Marked `nonisolated` so the writeQueue helpers (which are themselves
@@ -10,12 +11,17 @@ import Synchronization
 // top-level lets onto the main actor.
 nonisolated private let kVideoWidth = 640
 nonisolated private let kVideoHeight = 400
+/// Only a hint for the encoder; see `videoTime` for the real timing.
 nonisolated private let kVideoFPS: Int32 = 60
+nonisolated private let kVideoTimescale: CMTimeScale = 90_000
 nonisolated private let kAudioSampleRate: Double = 44_100
+nonisolated private let videoLog = Logger(label: "App.VideoRecorder")
 
 /// Screen + audio video recorder.
 ///
-/// Receives 640×400 RGBA frames from the rendering path and stereo float
+/// Receives 640×400 RGBA frames from the rendering path (or, when it records the
+/// whole window, takes the newest picture from a `WindowStream` each time such a
+/// frame arrives) and stereo float
 /// audio from the YM2608 drain path, and encodes them via `AVAssetWriter`.
 /// Two formats are supported via `RecordingFormat`:
 ///   - `.proRes4444` → Apple ProRes 4444 + AAC in `.mov` (full chroma).
@@ -76,6 +82,8 @@ final class VideoRecorder {
 
   private(set) var isRecording: Bool = false
   private(set) var lastOutputURL: URL?
+  /// Whether the running session records the whole window.
+  private(set) var isRecordingWindow = false
 
   /// Audio-thread / Metal-thread readable flag (avoids actor hop).
   ///
@@ -99,20 +107,32 @@ final class VideoRecorder {
   @ObservationIgnored nonisolated(unsafe) private var audioInput: AVAssetWriterInput?
   @ObservationIgnored nonisolated(unsafe) private var pixelAdaptor: AVAssetWriterInputPixelBufferAdaptor?
 
-  /// Monotonic frame counter — drives video PTS at 60fps. Only touched
-  /// on writeQueue, advancing only after a successful `adaptor.append`,
-  /// so a transient "encoder not ready" drop never leaves a gap in the
-  /// output timeline.
-  @ObservationIgnored nonisolated(unsafe) private var frameIndex: Int64 = 0
-  /// Monotonic audio sample counter (frames @ 44100Hz). writeQueue-only,
-  /// advanced only on successful `audioInput.append`. Same rationale as
-  /// `frameIndex`.
-  @ObservationIgnored nonisolated(unsafe) private var audioSampleIndex: Int64 = 0
+  /// The window being recorded, or nil to record the 640×400 screen.
+  @ObservationIgnored nonisolated(unsafe) private var windowStream: WindowStream?
 
-  /// Start a new recording session.
+  /// Where the next frame goes, in seconds. Each frame advances it by the time
+  /// the machine took to draw it, which is not 1/60: a 24kHz monitor runs at
+  /// 55.42Hz and a 15kHz one at 62.42Hz. Only touched on writeQueue. A frame the
+  /// encoder has no time for still takes its place, and the one before it is
+  /// shown longer: closing the gap would leave the picture ahead of the sound.
+  @ObservationIgnored nonisolated(unsafe) private var videoTime: Double = 0
+  /// Monotonic audio sample counter (frames @ 44100Hz). writeQueue-only,
+  /// advanced only on successful `audioInput.append`.
+  @ObservationIgnored nonisolated(unsafe) private var audioSampleIndex: Int64 = 0
+  /// Sound the encoder was not ready for. It waits its turn instead of being
+  /// dropped, which would move all later sound forward. writeQueue-only.
+  @ObservationIgnored nonisolated(unsafe) private var pendingAudio: [Float] = []
+  /// Called once if the recording cannot go on. writeQueue-only.
+  @ObservationIgnored nonisolated(unsafe) private var onFailure: (@MainActor @Sendable () -> Void)?
+
+  /// Start a new recording session, of the whole window if given its stream.
+  /// `onFailure` is called once if the window can no longer be captured or the
+  /// file no longer written; the session still has to be stopped.
   func start(baseDirectory: URL,
              format: RecordingFormat,
-             baseName: String) throws {
+             baseName: String,
+             windowStream: WindowStream? = nil,
+             onFailure: (@MainActor @Sendable () -> Void)? = nil) throws {
     guard !isRecording else { return }
 
     try FileManager.default.createDirectory(at: baseDirectory,
@@ -127,6 +147,13 @@ final class VideoRecorder {
     }
 
     let newWriter = try AVAssetWriter(outputURL: url, fileType: format.avFileType)
+    // Without this, a file whose writing fails midway, as on a full disk, cannot
+    // be opened at all; with it, only the last two seconds are lost. A file that
+    // is finished normally comes out the same either way.
+    newWriter.movieFragmentInterval = CMTime(value: 2, timescale: 1)
+
+    let width = windowStream?.width ?? kVideoWidth
+    let height = windowStream?.height ?? kVideoHeight
 
     // Video input. Tag the stream as Rec.709 / sRGB so QuickTime and
     // other players interpret BGRA pixel data with the same primaries
@@ -139,24 +166,25 @@ final class VideoRecorder {
     ]
     var videoSettings: [String: Any] = [
       AVVideoCodecKey:  format.videoCodec,
-      AVVideoWidthKey:  kVideoWidth,
-      AVVideoHeightKey: kVideoHeight,
+      AVVideoWidthKey:  width,
+      AVVideoHeightKey: height,
       AVVideoColorPropertiesKey: colorProperties,
     ]
     if format.usesCompressionSettings {
       videoSettings[AVVideoCompressionPropertiesKey] = [
-        AVVideoAverageBitRateKey: 6_000_000,
+        AVVideoAverageBitRateKey: Self.bitRate(width: width, height: height),
         AVVideoMaxKeyFrameIntervalKey: Int(kVideoFPS) * 2,
         AVVideoExpectedSourceFrameRateKey: Int(kVideoFPS),
       ] as [String: Any]
     }
     let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
     videoIn.expectsMediaDataInRealTime = true
+    videoIn.mediaTimeScale = kVideoTimescale
 
     let bufferAttrs: [String: Any] = [
       kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-      kCVPixelBufferWidthKey as String:  kVideoWidth,
-      kCVPixelBufferHeightKey as String: kVideoHeight,
+      kCVPixelBufferWidthKey as String:  width,
+      kCVPixelBufferHeightKey as String: height,
       kCVPixelBufferMetalCompatibilityKey as String: true,
       kCVPixelBufferCGImageCompatibilityKey as String: true,
       kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
@@ -200,44 +228,67 @@ final class VideoRecorder {
       self.videoInput = videoIn
       self.audioInput = audioIn
       self.pixelAdaptor = adaptor
-      self.frameIndex = 0
+      self.windowStream = windowStream
+      self.videoTime = 0
       self.audioSampleIndex = 0
+      self.pendingAudio = []
+      self.onFailure = onFailure
     }
 
     lastOutputURL = url
+    isRecordingWindow = windowStream != nil
     isRecording = true
     recordingFlag.store(true, ordering: .relaxed)
   }
 
   /// Stop the current session. Returns immediately; finishWriting runs
   /// asynchronously, then `completion` is invoked on the main thread once
-  /// the file is fully closed (suitable for revealing in Finder).
-  func stop(completion: (@MainActor () -> Void)? = nil) {
+  /// the file is fully closed (suitable for revealing in Finder), with whether
+  /// all of it was written.
+  func stop(completion: (@MainActor @Sendable (_ succeeded: Bool) -> Void)? = nil) {
     guard isRecording else {
       if let completion {
-        Task { completion() }
+        Task { completion(true) }
       }
       return
     }
     recordingFlag.store(false, ordering: .relaxed)
     isRecording = false
+    isRecordingWindow = false
     writeQueue.async { [self] in
-      videoInput?.markAsFinished()
-      audioInput?.markAsFinished()
+      onFailure = nil
       let w = writer
+      if w?.status == .writing {
+        // The audio input can be waiting for more video, so end that first.
+        videoInput?.markAsFinished()
+        let deadline = Date(timeIntervalSinceNow: 2)
+        writeAudio([])
+        while !pendingAudio.isEmpty, w?.status == .writing, Date() < deadline {
+          Thread.sleep(forTimeInterval: 0.005)
+          writeAudio([])
+        }
+        audioInput?.markAsFinished()
+      }
+      pendingAudio = []
       writer = nil
       videoInput = nil
       audioInput = nil
       pixelAdaptor = nil
-      guard let w else {
+      windowStream = nil
+      guard let w, w.status == .writing else {
         if let completion {
-          DispatchQueue.main.async { Task { completion() } }
+          DispatchQueue.main.async { completion(false) }
         }
         return
       }
+      nonisolated(unsafe) let finished = w
       w.finishWriting {
+        let succeeded = finished.status == .completed
+        if !succeeded {
+          videoLog.error("video could not be finished: \(String(describing: finished.error))")
+        }
         if let completion {
-          DispatchQueue.main.async { Task { completion() } }
+          DispatchQueue.main.async { completion(succeeded) }
         }
       }
     }
@@ -245,13 +296,21 @@ final class VideoRecorder {
 
   // MARK: - Tap entry points
 
-  /// Append one 640×400 RGBA frame. Called from the Metal draw thread.
-  nonisolated func appendFrame(_ rgba: [UInt8], width: Int, height: Int) {
+  /// Append one 640×400 RGBA frame, or the window as it is now when that is what
+  /// is being recorded. Called once per emulated frame, off the main thread.
+  ///
+  /// - Parameter duration: How long the machine shows this frame, in seconds.
+  nonisolated func appendFrame(_ rgba: [UInt8], width: Int, height: Int, duration: Double) {
     guard isRecordingFlag else { return }
     guard width == kVideoWidth, height == kVideoHeight else { return }
     let snapshot = rgba
     writeQueue.async { [self] in
-      writeFrame(snapshot)
+      if let windowStream {
+        writeWindowFrame(windowStream, duration: duration)
+      } else {
+        writeFrame(snapshot, duration: duration)
+      }
+      reportFailure()
     }
   }
 
@@ -267,7 +326,59 @@ final class VideoRecorder {
 
   // MARK: - writeQueue helpers
 
-  nonisolated private func writeFrame(_ rgba: [UInt8]) {
+  /// A full disk, for example, fails the writer for good: nothing more gets into
+  /// the file, and no call says so.
+  nonisolated private func reportFailure() {
+    guard let action = onFailure else { return }
+    if let writer, writer.status == .failed {
+      videoLog.error("video writing failed: \(String(describing: writer.error))")
+    } else if windowStream?.hasFailed != true {
+      return
+    }
+    onFailure = nil
+    Task { @MainActor in action() }
+  }
+
+  /// H.264 bit rate: 6 Mbps for the 640×400 screen, more for a larger picture.
+  nonisolated static func bitRate(width: Int, height: Int) -> Int {
+    min(40_000_000, max(6_000_000, 6_000_000 * (width * height) / (kVideoWidth * kVideoHeight)))
+  }
+
+  nonisolated private func writeWindowFrame(_ stream: WindowStream, duration: Double) {
+    defer {
+      videoTime += duration
+      stream.requestPicture()
+    }
+    guard let adaptor = pixelAdaptor, let videoInput, videoInput.isReadyForMoreMediaData,
+          let pool = adaptor.pixelBufferPool else { return }
+    var buffer: CVPixelBuffer?
+    guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+          let buffer else { return }
+    Self.tagAsRec709(buffer)
+    guard stream.draw(into: buffer) else { return }
+    adaptor.append(buffer, withPresentationTime: videoPresentationTime)
+  }
+
+  nonisolated private var videoPresentationTime: CMTime {
+    CMTime(seconds: videoTime, preferredTimescale: kVideoTimescale)
+  }
+
+  /// Tag the buffer as sRGB / Rec.709 source so the encoder doesn't
+  /// assume Rec.601 for SD-sized content.
+  nonisolated private static func tagAsRec709(_ buffer: CVPixelBuffer) {
+    CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey,
+                          kCVImageBufferColorPrimaries_ITU_R_709_2,
+                          .shouldPropagate)
+    CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey,
+                          kCVImageBufferTransferFunction_ITU_R_709_2,
+                          .shouldPropagate)
+    CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey,
+                          kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                          .shouldPropagate)
+  }
+
+  nonisolated private func writeFrame(_ rgba: [UInt8], duration: Double) {
+    defer { videoTime += duration }
     guard let adaptor = pixelAdaptor,
           let videoInput = videoInput,
           videoInput.isReadyForMoreMediaData,
@@ -277,17 +388,7 @@ final class VideoRecorder {
     let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut)
     guard status == kCVReturnSuccess, let pb = pbOut else { return }
 
-    // Tag the buffer as sRGB / Rec.709 source so the encoder doesn't
-    // assume Rec.601 for SD-sized content.
-    CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey,
-                          kCVImageBufferColorPrimaries_ITU_R_709_2,
-                          .shouldPropagate)
-    CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey,
-                          kCVImageBufferTransferFunction_ITU_R_709_2,
-                          .shouldPropagate)
-    CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey,
-                          kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-                          .shouldPropagate)
+    Self.tagAsRec709(pb)
 
     CVPixelBufferLockBaseAddress(pb, [])
     defer { CVPixelBufferUnlockBaseAddress(pb, []) }
@@ -315,15 +416,14 @@ final class VideoRecorder {
       }
     }
 
-    let pts = CMTime(value: frameIndex, timescale: kVideoFPS)
-    if adaptor.append(pb, withPresentationTime: pts) {
-      frameIndex += 1
-    }
+    adaptor.append(pb, withPresentationTime: videoPresentationTime)
   }
 
-  nonisolated private func writeAudio(_ samples: [Float]) {
-    guard let audioInput = audioInput,
-          audioInput.isReadyForMoreMediaData else { return }
+  nonisolated private func writeAudio(_ newSamples: [Float]) {
+    guard writer?.status == .writing, let audioInput else { return }
+    pendingAudio += newSamples
+    guard audioInput.isReadyForMoreMediaData else { return }
+    let samples = pendingAudio
     let frames = samples.count / 2
     guard frames > 0 else { return }
 
@@ -398,6 +498,7 @@ final class VideoRecorder {
 
     if audioInput.append(sb) {
       audioSampleIndex += Int64(frames)
+      pendingAudio.removeAll(keepingCapacity: true)
     }
   }
 

@@ -926,6 +926,8 @@ final class EmulatorViewModel {
 
   /// Screen + audio video recorder (mutually exclusive with audioRecorder).
   let videoRecorder = VideoRecorder()
+  /// A recording of the whole window is waiting for its first picture.
+  @ObservationIgnored var isStartingWindowRecording = false
 
   /// Always-on buffer of the last few seconds, saved on demand. Runs
   /// alongside every other recorder and never locks the speed.

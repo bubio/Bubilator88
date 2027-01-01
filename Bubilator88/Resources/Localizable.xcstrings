@@ -3084,6 +3084,16 @@
         }
       }
     },
+    "Files grow with the size of the window, and H.264 files are much smaller." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウィンドウが大きいほどファイルも大きくなります。H.264 ならずっと小さく収まります。"
+          }
+        }
+      }
+    },
     "Fill the screen as much as possible while maintaining aspect ratio." : {
       "localizations" : {
         "ja" : {

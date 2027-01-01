@@ -346,7 +346,8 @@ extension EmulatorViewModel {
     // Video recorder frame tap. Emulation speed is locked to x1 while recording,
     // so frameCount is always 1 here — one wall-clock frame = one file frame.
     if videoRecorder.isRecordingFlag {
-      videoRecorder.appendFrame(s.render.pixels, width: 640, height: 400)
+      videoRecorder.appendFrame(s.render.pixels, width: 640, height: 400,
+                                duration: 1 / s.pc88.frameRate)
     }
     instantReplayRecorder.appendFrame(s.render.pixels, width: 640, height: 400)
 
@@ -502,7 +503,7 @@ extension EmulatorViewModel {
 
   /// Take down a toast, such as the previous "Screenshot saved", so that a
   /// picture of the window does not show it.
-  private func hideToastForCapture() async {
+  func hideToastForCapture() async {
     guard currentToast != nil else { return }
     var transaction = Transaction()
     transaction.disablesAnimations = true

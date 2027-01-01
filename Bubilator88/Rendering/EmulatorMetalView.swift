@@ -463,7 +463,8 @@ final class EmulatorMetalView: MTKView, MTKViewDelegate {
   /// front first.
   func updateDrawLoop() {
     let visible = window != nil && (window?.occlusionState.contains(.visible) ?? false)
-    isPaused = !(viewModel.isLoopActive && visible)
+    // A recording of the window needs its picture also while it cannot be seen.
+    isPaused = !(viewModel.isLoopActive && (visible || viewModel.videoRecorder.isRecordingWindow))
     viewModel.windowVisibilityChanged(visible)
   }
 

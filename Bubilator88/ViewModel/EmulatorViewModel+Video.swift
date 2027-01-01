@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 // MARK: - Video Recording
 
@@ -35,7 +36,7 @@ extension EmulatorViewModel {
   }
 
   func startVideoRecording() {
-    guard !isVideoRecording else { return }
+    guard !isVideoRecording, !isStartingWindowRecording else { return }
     // Mutually exclusive with audio recording.
     guard !audioRecorder.isRecording else {
       showToast(String(localized: "Stop audio recording first",
@@ -62,17 +63,61 @@ extension EmulatorViewModel {
       baseDir = chosen
     }
 
-    do {
-      try videoRecorder.start(baseDirectory: baseDir,
-                              format: format,
-                              baseName: videoRecordingBaseName)
-      showToast(String(format: String(localized: "Recording video to %@",
-                                      comment: "Video recording started toast"),
-                       videoRecorder.lastOutputURL?.lastPathComponent ?? ""))
-    } catch {
-      showToast(String(localized: "Video recording failed",
-                       comment: "Video recording error toast"))
+    guard Settings.shared.videoRecordingIncludesWindow, let window = metalView?.window else {
+      beginVideoRecording(in: baseDir, format: format, windowStream: nil)
+      return
     }
+    isStartingWindowRecording = true
+    Task {
+      defer { isStartingWindowRecording = false }
+      await hideToastForCapture()
+      guard let stream = await WindowStream.start(window: window) else {
+        showVideoRecordingFailure()
+        return
+      }
+      // Any of these may have changed while the capture was starting.
+      guard !audioRecorder.isRecording, !isRewinding, emulationSpeed == .x1 else {
+        showVideoRecordingFailure()
+        return
+      }
+      beginVideoRecording(in: baseDir, format: format, windowStream: stream)
+    }
+  }
+
+  /// Keep what has been recorded so far, and say that it ended early.
+  private func videoRecordingFailed() {
+    guard isVideoRecording else { return }
+    stopVideoRecording()
+    showVideoRecordingFailure()
+  }
+
+  private func beginVideoRecording(in directory: URL, format: VideoRecorder.RecordingFormat,
+                                   windowStream: WindowStream?) {
+    do {
+      try videoRecorder.start(baseDirectory: directory,
+                              format: format,
+                              baseName: videoRecordingBaseName,
+                              windowStream: windowStream,
+                              onFailure: { [weak self] in self?.videoRecordingFailed() })
+    } catch {
+      showVideoRecordingFailure()
+      return
+    }
+    let message = String(format: String(localized: "Recording video to %@",
+                                        comment: "Video recording started toast"),
+                         videoRecorder.lastOutputURL?.lastPathComponent ?? "")
+    guard windowStream != nil else {
+      showToast(message)
+      return
+    }
+    // A toast would be in every video's first seconds. VoiceOver still says it.
+    AccessibilityNotification.Announcement(message).post()
+    metalView?.updateDrawLoop()
+  }
+
+  private func showVideoRecordingFailure() {
+    showToast(String(localized: "Video recording failed",
+                     comment: "Video recording error toast"))
   }
 
   func stopVideoRecording() {
@@ -81,11 +126,13 @@ extension EmulatorViewModel {
     // Reveal in Finder only after AVAssetWriter has actually flushed
     // its container — otherwise the file viewer may grab a still-open,
     // unindexed file (especially noticeable for long recordings).
-    videoRecorder.stop {
-      if let url {
+    videoRecorder.stop { [weak self] succeeded in
+      if let url, FileManager.default.fileExists(atPath: url.path) {
         NSWorkspace.shared.activateFileViewerSelecting([url])
       }
+      if !succeeded { self?.showVideoRecordingFailure() }
     }
+    metalView?.updateDrawLoop()
     showToast(String(localized: "Video recording stopped",
                      comment: "Video recording stopped toast"))
   }
