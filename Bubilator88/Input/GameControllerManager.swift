@@ -718,8 +718,10 @@ final class GameControllerManager {
   private func startHaptics() {
     haptics?.stop()
     haptics = nil
-    guard let activeController, Settings.shared.controllerHapticEnabled else { return }
-    let h = ControllerHaptics(controller: activeController)
+    guard Settings.shared.controllerHapticEnabled, let device = activeController?.haptics else { return }
+    // GCDeviceHaptics is not marked Sendable; only the haptics queue uses it.
+    nonisolated(unsafe) let haptic = device
+    let h = ControllerHaptics { haptic.createEngine(withLocality: .default) }
     h.start()
     haptics = h
   }
